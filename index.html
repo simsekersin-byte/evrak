@@ -1174,7 +1174,8 @@ function programEkrani(k,secenek={}){
       ${ekstralar.map(([key,e])=>{ const y=o.yoklama[key]; return `<div class="ders-satir"><div class="ders-saat">${esc(e.saat||"")}<br><span>ekstra</span></div><div class="ders-icerik">${esc(e.ad)}</div><div class="yoklama">${["geldi","gelmedi","iptal"].map(du=>`<button class="yk ${y&&y.durum===du?"sec-"+du:""}" data-yk="${key}" data-ad="${esc(e.ad)}" data-du="${du}">${{geldi:"✓ Geldi",gelmedi:"✗ Gelmedi",iptal:"İptal"}[du]}</button>`).join("")}<button class="yk" data-ekstra-sil="${key}">Sil</button></div></div>`; }).join("")}
       </div>
       ${kurs?(()=>{ const ek=Object.entries(kv.ekstra).filter(([key])=>key.startsWith(d.tarih+"|")); return ek.map(([key,e])=>`<div class="ders-satir"><div class="ders-saat">ekstra</div><div class="ders-icerik">${e.adet} ders${e.not?" · "+esc(e.not):""}</div><div class="yoklama"><button class="yk" data-kek-sil="${key}">Sil</button></div></div>`).join("")+`<div class="butonlar"><button class="btn ikincil" id="kursEkstra">+ Ekstra / telafi dersi</button></div>`; })():""}
-      ${ozel?`<div class="butonlar"><button class="btn" id="gunSaat">📅 Gün / saat değiştir</button><button class="btn ikincil" id="ekstraEkle">+ Ekstra / telafi dersi</button></div>`:`<p class="ipucu">Değiştirmek için bir derse dokunun.</p>`}`;
+      ${ozel?yersizKart():""}
+      ${ozel?`<p class="ipucu">Öğrenciyi başka gün/saate taşımak için adına dokunun.</p><div class="butonlar"><button class="btn" id="gunSaat">👥 Öğrenciler ve saatleri</button><button class="btn ikincil" id="ekstraEkle">+ Ekstra / telafi dersi</button></div>`:`<p class="ipucu">Değiştirmek için bir derse dokunun.</p>`}`;
   }
   const uyari=k==="meb"?`<div class="kart"><h2>🔔 Ders uyarısı</h2><p class="ipucu">Her dersten 1 dakika önce telefon takviminiz uyarı verir. Uygulama kapalıyken de çalışır.</p><div class="butonlar"><button class="btn" id="takvimUyari">Uyarıları takvime ekle</button></div></div>`:"";
   ekran(tur.ad,`${sekme}${gorunumBtn}${govde}${uyari}${p.not?`<p class="ipucu">📌 ${esc(p.not)}</p>`:""}`,{geri:anaSayfa});
@@ -1186,7 +1187,9 @@ function programEkrani(k,secenek={}){
   const kay=n=>{ const x=new Date(d.tarih+"T12:00"); x.setDate(x.getDate()+n); programEkrani(k,{tarih:isoTarih(x)}); };
   const tg=$("#tarihGit"); if(tg) tg.onchange=()=>{ if(tg.value) programEkrani(k,{tarih:tg.value}); };
   const oh=$("#oncekiH"); if(oh){ oh.onclick=()=>kay(-1); $("#sonrakiH").onclick=()=>kay(1); }
-  document.querySelectorAll("[data-h]").forEach(c=>c.onclick=()=>{ const key=c.dataset.h, eski=p.hucre[key]||""; const yeni=prompt(ozel?"Öğrencinin adı (boş bırakırsanız ders silinir):":"Ders (boş bırakırsanız silinir):",eski); if(yeni===null) return; if(yeni.trim()) p.hucre[key]=yeni.trim(); else delete p.hucre[key]; kaydet(); yenile(); });
+  if(ozel) yersizBagla(()=>yenile());
+  document.querySelectorAll("[data-h]").forEach(c=>c.onclick=()=>{ const key=c.dataset.h, eski=p.hucre[key]||"";
+    if(ozel&&eski.trim()) return tasiEkrani(eski.trim(),key,()=>yenile()); const yeni=prompt(ozel?"Öğrencinin adı (boş bırakırsanız ders silinir):":"Ders (boş bırakırsanız silinir):",eski); if(yeni===null) return; if(yeni.trim()) p.hucre[key]=yeni.trim(); else delete p.hucre[key]; kaydet(); yenile(); });
   document.querySelectorAll("[data-yk]").forEach(b=>b.onclick=()=>{ const key=b.dataset.yk, ad=b.dataset.ad, du=b.dataset.du; let mev=o.yoklama[key];
     if(mev&&mev.ad!==ad){ const p2=key.split("|"), sa=!isNaN(p2[2])&&p.saatler[+p2[2]]?p.saatler[+p2[2]].bas:"", nk=p2[0]+"|x|"+Date.now(); o.ekstra[nk]={ad:mev.ad,saat:sa}; o.yoklama[nk]=mev; delete o.yoklama[key]; mev=null; }
     if(mev&&mev.durum===du) delete o.yoklama[key]; else o.yoklama[key]={ad,durum:du,ucret:+o.ucret[ad]||0};
@@ -1328,41 +1331,70 @@ function ozelOgrenciEkrani(ad){
   $("#ogrGizle").onclick=()=>{ if(o.gizli[ad]) delete o.gizli[ad]; else o.gizli[ad]=true; kaydet(); programEkrani("ozel",{sekme:"odeme"}); };
   $("#ogrSil").onclick=()=>{ if(!confirm(ad+" kaldırılsın mı?")) return; delete o.ucret[ad]; kaydet(); programEkrani("ozel",{sekme:"odeme"}); };
 }
-function dersGunleriCiz(ad){
-  const p=prog("ozel");
-  if(!p) return `<p>Özel ders programı henüz yok. Önce "Program ve yoklama" sekmesinden programı oluşturun.</p>`;
-  const sira=saatSira(p), benim=[], kullanilan=[0,1,2,3,4,5,6].filter(i=>i<6||sira.some(j=>p.hucre[i+"|"+j]));
-  kullanilan.forEach(g=>sira.forEach(j=>{ if((p.hucre[g+"|"+j]||"").trim()===ad) benim.push(GUN_KISA[g]+" "+p.saatler[j].bas); }));
-  return `<p class="ipucu" style="margin-bottom:6px">Şu an: <b>${benim.length?esc(benim.join(", ")):"programda dersi yok"}</b></p>
-    ${kullanilan.map(g=>`<div class="gs-satir"><div class="gs-gun">${GUN_UZUN[g]}</div><div class="gs-saatler">${sira.map(j=>{ const t=(p.hucre[g+"|"+j]||"").trim(), s=p.saatler[j];
-      return `<button class="gs ${t===ad?"benim":t?"dolu":""}" data-gs="${g}|${j}">${esc(s.bas)}${t===ad?" ✓":""}<small>${t===ad?"ders var":t?esc(t.replace(/\n/g," ")):"boş"}</small></button>`; }).join("")}</div></div>`).join("")}
-    <p class="ipucu">Saate dokunarak ders ekleyin ya da kaldırın. Yeşil olanlar ${esc(ad)} için. Günü değiştirmek için eskisine dokunup kaldırın, yenisine dokunup ekleyin. Geçmiş yoklama ve ödemeler değişmez.</p>
-    <div class="butonlar"><button class="btn ikincil" id="saatEkle">+ Yeni saat ekle</button></div>`;
-}
-let gsSecili="";
-function dersGunleriEkrani(ad){
-  const p=prog("ozel"); if(!p) return programEkrani("ozel");
-  const o=ozelVeri(), liste=ozelOgrenciler();
-  ad=ad||gsSecili||""; if(ad&&!liste.includes(ad)) liste.push(ad); gsSecili=ad;
-  ekran("Gün / saat değiştir",`<div class="kart"><label>Öğrenci</label><select id="gsOgr"><option value="">— öğrenci seçin —</option>${liste.map(a=>`<option ${a===ad?"selected":""}>${esc(a)}</option>`).join("")}<option value="+">+ Listede yok, yeni ad yaz</option></select></div>
-    ${ad?`<div class="kart"><h2>📅 ${esc(ad)}</h2>${dersGunleriCiz(ad)}</div>`:`<p class="ipucu">Dersinin gününü ya da saatini değiştireceğiniz öğrenciyi seçin.</p>`}`,{geri:()=>programEkrani("ozel",{sekme:"program"})});
-  $("#gsOgr").onchange=e=>{ let v=e.target.value; if(v==="+"){ v=(prompt("Öğrencinin adı:")||"").trim(); if(!v) return dersGunleriEkrani(ad); } dersGunleriEkrani(v); };
-  if(ad) dersGunleriBagla(ad,()=>{ const y=window.scrollY; dersGunleriEkrani(ad); window.scrollTo(0,y); });
-}
 function saatEkle(p,bas,bit){ let j=p.saatler.findIndex(s=>s.bas===bas); if(j>=0) return j;
   if(!bit){ const [h,m]=bas.split(":").map(Number), t=h*60+m+60; bit=String(Math.floor(t/60)%24).padStart(2,"0")+":"+String(t%60).padStart(2,"0"); }
   p.saatler.push({bas,bit}); return p.saatler.length-1; }
-function dersGunleriBagla(ad,yenile){
-  const p=prog("ozel"); if(!p) return;
-  document.querySelectorAll("[data-gs]").forEach(b=>b.onclick=()=>{ const key=b.dataset.gs, t=(p.hucre[key]||"").trim(), [g,j]=key.split("|"), yer=GUN_UZUN[g]+" "+p.saatler[j].bas;
-    if(t===ad){ delete p.hucre[key]; kaydet(); bildir(yer+" dersi kaldırıldı."); return yenile(); }
-    if(t&&!confirm(`${yer} saatinde ${t} var. ${t} yerine ${ad} yazılsın mı?`)) return;
-    p.hucre[key]=ad; kaydet(); bildir(yer+" dersi eklendi."); yenile(); });
+/* ---------- Özel ders: öğrenciyi başka gün/saate taşıma ---------- */
+function ogrYerleri(p,ad){ return [0,1,2,3,4,5,6].flatMap(g=>saatSira(p).filter(j=>(p.hucre[g+"|"+j]||"").trim()===ad).map(j=>g+"|"+j)); }
+function yerAdi(p,key){ const [g,j]=key.split("|"); return GUN_UZUN[g]+" "+p.saatler[j].bas; }
+function yersizler(){ const p=prog("ozel"), o=ozelVeri(); o.yersiz=o.yersiz||{};
+  Object.keys(o.yersiz).forEach(a=>{ if(p&&ogrYerleri(p,a).length) delete o.yersiz[a]; });
+  return Object.keys(o.yersiz).sort((a,b)=>a.localeCompare(b,"tr")); }
+function yersizYap(p,ad){ if(ad&&!ogrYerleri(p,ad).length){ const o=ozelVeri(); o.yersiz=o.yersiz||{}; o.yersiz[ad]=true; } }
+// ad: taşınan öğrenci; kaynak: "g|j" (şu anki yeri) ya da null (yerleştirme / ek saat)
+function tasiEkrani(ad,kaynak,geri){
+  const p=prog("ozel"); if(!p) return programEkrani("ozel");
+  geri=geri||(()=>programEkrani("ozel",{sekme:"program"}));
+  const sira=saatSira(p), kullanilan=[0,1,2,3,4,5,6].filter(i=>i<6||sira.some(j=>p.hucre[i+"|"+j])), yerler=ogrYerleri(p,ad);
+  ekran(kaynak?"Taşı":"Yerleştir",`<div class="kart"><h2>${esc(ad)}</h2>
+      <p>${kaynak?`Şu an: <b>${esc(yerAdi(p,kaynak))}</b><br>Nereye taşınsın? Yeni yerine dokunun.`:`${yerler.length?"Şu anki dersleri: <b>"+esc(yerler.map(k=>yerAdi(p,k)).join(", "))+"</b><br>":"Programda yeri yok.<br>"}Hangi gün ve saate eklensin? Dokunun.`}</p></div>
+    <div class="kart">${kullanilan.map(g=>`<div class="gs-satir"><div class="gs-gun">${GUN_UZUN[g]}</div><div class="gs-saatler">${sira.map(j=>{ const key=g+"|"+j, t=(p.hucre[key]||"").trim(), s=p.saatler[j];
+      return key===kaynak?`<button class="gs benim" disabled>${esc(s.bas)}<small>şu an burada</small></button>`:`<button class="gs ${t===ad?"benim":t?"dolu":""}" data-hedef="${key}" ${t===ad?"disabled":""}>${esc(s.bas)}<small>${t?esc(t.replace(/\n/g," ")):"boş"}</small></button>`; }).join("")}</div></div>`).join("")}
+      <div id="cakisma"></div>
+      <div class="butonlar"><button class="btn ikincil" id="saatEkle">+ Yeni saat ekle</button></div></div>
+    ${kaynak?`<div class="butonlar"><button class="btn ikincil" id="yersizBirak">Bu saatten çıkar (yeri olmayanlara)</button><button class="btn ikincil" id="adDuzelt">Adı düzelt</button></div>`
+      :yersizler().includes(ad)?`<div class="butonlar"><button class="btn ikincil" id="yersizSil">Yeri olmayanlar listesinden çıkar</button></div>`:""}
+    <p class="ipucu">Geçmiş yoklama ve ödemeler değişmez.</p>`,{geri});
+  const bitti=msg=>{ kaydet(); yersizler(); bildir(msg); geri(); };
+  const tasi=(hedef,mod)=>{ const x=(p.hucre[hedef]||"").trim(), ne=yerAdi(p,hedef);
+    if(mod==="degis"&&kaynak){ p.hucre[kaynak]=x; p.hucre[hedef]=ad; return bitti(`${ad} ↔ ${x} yer değiştirdi.`); }
+    if(kaynak) delete p.hucre[kaynak];
+    p.hucre[hedef]=ad; if(x&&x!==ad) yersizYap(p,x);
+    bitti(`${ad} → ${ne}${x&&x!==ad?". "+x+" yeri olmayanlara alındı":""}.`); };
+  document.querySelectorAll("[data-hedef]").forEach(b=>b.onclick=()=>{ const hedef=b.dataset.hedef, x=(p.hucre[hedef]||"").trim();
+    if(!x) return tasi(hedef);
+    document.querySelectorAll("[data-hedef]").forEach(c=>c.style.outline=""); b.style.outline="3px solid var(--ana)";
+    $("#cakisma").innerHTML=`<div class="kart" style="margin-top:10px;background:#fff8ec"><p><b>${esc(yerAdi(p,hedef))}</b> saatinde <b>${esc(x)}</b> var.</p>
+      <div class="butonlar">${kaynak?`<button class="btn" id="cDegis">Yer değiştir</button>`:""}<button class="btn ${kaynak?"ikincil":""}" id="cUst">${esc(ad)} buraya, ${esc(x)} yeri olmayanlara</button><button class="btn ikincil" id="cVaz">Vazgeç</button></div>
+      ${kaynak?`<p class="ipucu">Yer değiştirirseniz ${esc(x)} ${esc(yerAdi(p,kaynak))} saatine geçer.</p>`:""}</div>`;
+    const cd=$("#cDegis"); if(cd) cd.onclick=()=>tasi(hedef,"degis");
+    $("#cUst").onclick=()=>tasi(hedef,"ust"); $("#cVaz").onclick=()=>{ $("#cakisma").innerHTML=""; b.style.outline=""; };
+    $("#cakisma").scrollIntoView({behavior:"smooth",block:"center"}); });
   $("#saatEkle").onclick=()=>{ const v=prompt("Yeni ders saati (ör. 20:00-21:30):",""); if(!v) return;
     const m=v.trim().match(/^(\d{1,2})[:.](\d{2})\s*(?:-\s*(\d{1,2})[:.](\d{2}))?$/); if(!m) return bildir("Saat anlaşılamadı. Örnek: 20:00-21:30");
     const bas=m[1].padStart(2,"0")+":"+m[2], bit=m[3]?m[3].padStart(2,"0")+":"+m[4]:"";
     if(p.saatler.some(s=>s.bas===bas)) return bildir(bas+" saati zaten var.");
-    saatEkle(p,bas,bit); kaydet(); bildir(bas+" saati eklendi."); yenile(); };
+    saatEkle(p,bas,bit); kaydet(); bildir(bas+" saati eklendi."); tasiEkrani(ad,kaynak,geri); };
+  const yb=$("#yersizBirak"); if(yb) yb.onclick=()=>{ delete p.hucre[kaynak]; yersizYap(p,ad); bitti(`${ad} ${yerAdi(p,kaynak)} saatinden çıkarıldı.`); };
+  const ys=$("#yersizSil"); if(ys) ys.onclick=()=>{ if(!confirm(ad+" yeri olmayanlar listesinden çıkarılsın mı? (Geçmiş dersler ve ödemeler kalır.)")) return; delete ozelVeri().yersiz[ad]; bitti(ad+" listeden çıkarıldı."); };
+  const ad2=$("#adDuzelt"); if(ad2) ad2.onclick=()=>{ const v=(prompt("Öğrencinin adı:",ad)||"").trim(); if(!v||v===ad) return; p.hucre[kaynak]=v; bitti("Ad düzeltildi."); };
+}
+function yersizKart(geri){ const l=yersizler(); if(!l.length) return "";
+  return `<div class="kart"><h2>📌 Yeri olmayanlar</h2><p class="ipucu">Programda saati olmayan öğrenciler. Yerleştirmek için dokunun.</p><div class="gs-saatler" style="margin-top:8px">${l.map(a=>`<button class="gs dolu" data-yersiz="${esc(a)}">${esc(a)}</button>`).join("")}</div></div>`; }
+function yersizBagla(geri){ document.querySelectorAll("[data-yersiz]").forEach(b=>b.onclick=()=>tasiEkrani(b.dataset.yersiz,null,geri)); }
+// Öğrenciler listesi: her öğrenci ve saatleri; saate dokun → taşı
+function dersGunleriEkrani(){
+  const p=prog("ozel"); if(!p) return programEkrani("ozel");
+  const geri=()=>dersGunleriEkrani(), ys=yersizler();
+  const adlar=[...new Set(Object.values(p.hucre).map(t=>(t||"").trim()).filter(Boolean))].filter(a=>!ys.includes(a)).sort((a,b)=>a.localeCompare(b,"tr"));
+  ekran("Öğrenciler",`${yersizKart(geri)}
+    <div class="kart"><p class="ipucu" style="margin-bottom:6px">Taşımak için öğrencinin saatine dokunun. "+" ile ek ders saati verebilirsiniz.</p>
+    ${adlar.map(a=>`<div class="gs-satir"><div class="gs-gun" style="width:110px">${esc(a)}</div><div class="gs-saatler">${ogrYerleri(p,a).map(k=>`<button class="gs benim" data-tasi="${k}">${esc(yerAdi(p,k)).replace(" ","<small>")}</small></button>`).join("")}<button class="gs" data-ekle="${esc(a)}">+</button></div></div>`).join("")||"<p>Programda öğrenci yok.</p>"}</div>
+    <div class="butonlar"><button class="btn ikincil" id="yeniAd">+ Yeni öğrenci yerleştir</button></div>`,{geri:()=>programEkrani("ozel",{sekme:"program"})});
+  yersizBagla(geri);
+  document.querySelectorAll("[data-tasi]").forEach(b=>b.onclick=()=>tasiEkrani((p.hucre[b.dataset.tasi]||"").trim(),b.dataset.tasi,geri));
+  document.querySelectorAll("[data-ekle]").forEach(b=>b.onclick=()=>tasiEkrani(b.dataset.ekle,null,geri));
+  $("#yeniAd").onclick=()=>{ const v=(prompt("Öğrencinin adı:")||"").trim(); if(v) tasiEkrani(v,null,geri); };
 }
 /* ---------- Veliye hesap özeti PDF (sayfa görüntüsünden, kütüphanesiz) ---------- */
 function jpegPdf(sayfalar){ // sayfalar: [{veri:Uint8Array(jpeg), w, h}] → A4 PDF Blob
@@ -1487,7 +1519,7 @@ function paketAc(){
       const o=ozelVeri(), sat=j.ders.map(d=>{ const j2=p.saatler.findIndex(s=>s.bas===d.saat), es=j2>=0?(p.hucre[d.gun+"|"+j2]||"").trim():""; return `${d.ad}: ${GUN_UZUN[d.gun]} ${d.saat}${es&&es!==d.ad?" ("+es+" yerine)":""}`; });
       if(!confirm(`Özel ders programına eklensin mi?\n${sat.join("\n")}`)) return true;
       j.ders.forEach(d=>{ const jj=saatEkle(p,d.saat,d.bit); p.hucre[d.gun+"|"+jj]=d.ad; delete o.gizli[d.ad]; if(d.ucret&&!o.ucret[d.ad]) o.ucret[d.ad]=d.ucret; });
-      kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(j.ders[0].ad); return true; }
+      kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
     const adlar=Object.keys(j.programlar||{}).map(x=>PROGRAM_TURLERI[x]?.ad||x).join(", ");
     if(!confirm(`Şu programlar yüklensin mi?\n${adlar}\n(Aynı adlı mevcut programların yerine geçer.)`)) return true;
     S.programlar=Object.assign(S.programlar||{},j.programlar); if(j.ucret) Object.assign(ozelVeri().ucret,j.ucret);
@@ -1784,7 +1816,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Proje Örnekleri</b><span>9 ve 10. sınıf matematik</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 26</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 27</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
