@@ -1591,8 +1591,22 @@ function projeMetni(sube,x){ return `${sube} Matematik Proje Ödevi\n\nKonu: ${x
 /* Matematik proje ödevi alan öğrenciler (adlar #paket ile telefona gelir, repoda yok)
    S.matProje = {ogr:{"9/C":[{no,ad}]}, secim:{"9/C|no|ad": örnek sırası}} */
 function matProje(){ S.matProje=S.matProje||{}; S.matProje.ogr=S.matProje.ogr||{}; S.matProje.secim=S.matProje.secim||{}; return S.matProje; }
+/* Kendi şubesinde Proje Ödevi evrakında Matematik verilen öğrenciler kendiliğinden listeye girer */
+function matOgrTamamla(mp){
+  const sube=S.okul.sube, at=((S.kayitlar||{}).proje||{}).degerler?.atama||{}; if(!sube) return;
+  const l=mp.ogr[sube]||[], var_=new Set(l.map(o=>o.no+"|"+o.ad)); let ek=0;
+  (S.ogrenciler||[]).forEach(o=>{ const k=ogrAnahtar(o); if(/MATEMAT/.test(BUYUK(at[k]||""))&&!var_.has(o.no+"|"+o.ad)&&!(mp.cikan||{})[sube+"|"+k]){ l.push({no:o.no,ad:o.ad}); ek++; } });
+  if(ek){ mp.ogr[sube]=l; kaydet(); }
+}
+/* Okulun proje dağıtım Excel'inden yalnızca Matematik satırları */
+async function matExceldenAl(buf){
+  const rows=await xlsxSatirlar(buf); let bas=-1,cAd=-1,cNo=-1,cD=-1;
+  for(let i=0;i<rows.length&&bas<0;i++){ const r=rows[i].map(x=>normAnahtar(x)); const a=r.findIndex(c=>/ADI/.test(c)&&/SOYAD/.test(c)), d=r.findIndex(c=>/DERS/.test(c)&&!/OGRETMEN/.test(c)); if(a>=0&&d>=0){ bas=i; cAd=a; cD=d; cNo=r.findIndex(c=>/NO/.test(c)&&!/SIRA/.test(c)); } }
+  if(bas<0) throw new Error("Adı Soyadı / Proje Dersi sütunu bulunamadı");
+  return rows.slice(bas+1).filter(r=>/MATEMAT/.test(normAnahtar(r[cD]||""))&&(r[cAd]||"").trim()).map(r=>({no:cNo>=0?String(r[cNo]||"").trim():"",ad:(r[cAd]||"").trim()}));
+}
 function projeOrnekEkrani(sube){
-  const mp=matProje();
+  const mp=matProje(); matOgrTamamla(mp);
   const siniflar=[...new Set([...Object.keys(mp.ogr),...sinifSecenek()])].filter(x=>PROJE_ORNEKLERI[seviye(x)]);
   if(!siniflar.length) siniflar.push("9/C","10/C");
   siniflar.sort((a,b)=>seviye(a)-seviye(b)||a.localeCompare(b,"tr"));
@@ -1602,11 +1616,12 @@ function projeOrnekEkrani(sube){
   const secilen=ogr.filter(o=>sec(o)!=null&&sec(o)!=="").length;
   ekran("Matematik Proje Ödevleri",`<div class="sekmeler">${siniflar.map(x=>`<button class="sekme ${x===sube?"aktif":""}" data-ps="${esc(x)}">${esc(x)}</button>`).join("")}</div>
     <div class="kart"><h2 style="font-size:15px">Matematikten proje alan öğrenciler <span class="sayac">${secilen} / ${ogr.length} ödev seçildi</span></h2>
-    ${ogr.length?`<p class="ipucu">Her öğrencinin yanındaki listeden vereceğiniz ödevi seçin. Seçim bu telefonda kalır.</p>`:`<p class="ipucu">${esc(sube)} için öğrenci yok. Aşağıdan ekleyebilirsiniz.</p>`}
+    ${ogr.length?`<p class="ipucu">Her öğrencinin yanındaki listeden vereceğiniz ödev konusunu seçin. Seçim bu telefonda kalır.</p>`:`<p class="ipucu">${esc(sube)} için öğrenci yok. Okulun proje dağıtım Excel'ini seçin, yalnızca Matematik alanlar eklenir.</p>`}
     ${ogr.map((o,n)=>{ const i=sec(o), x=(i!=null&&i!=="")?liste[+i]:null; return `<div class="proje-satir">
       <div class="proje-ad"><b>${n+1}. ${esc(o.ad)}</b><span>${esc(o.no)} <button class="btn-ince" data-psil="${n}" title="Listeden çıkar" style="border:0;background:none;color:var(--soluk);font-size:15px">✕</button></span></div>
       <select data-psec="${n}"><option value="">— ödev seçin —</option>${liste.map((y,j)=>`<option value="${j}" ${String(j)===String(i)?"selected":""}>${j+1}. ${esc(y.ad)}${kimde[j]&&String(j)!==String(i)?" ✓":""}</option>`).join("")}</select>
-      ${x?`<div class="proje-ogr">📘 ${esc(x.konu)} · ${esc(x.sure)} <button class="btn ikincil" data-pgo="${n}" style="margin:6px 0 0;padding:6px 10px;font-size:13px">📤 Öğrenciye gönder</button></div>`:""}</div>`; }).join("")}
+      ${x?`<div class="proje-ogr">📘 ${esc(x.konu)}</div>`:""}</div>`; }).join("")}
+    <label class="btn ${ogr.length?"ikincil":""}" style="margin:8px 0 0">📄 Excel'den Matematik alanları al<input type="file" id="pExcel" accept=".xlsx" hidden></label>
     <details style="margin-top:6px"><summary>Öğrenci ekle</summary>
       <div style="display:flex;gap:6px;margin-top:6px"><input id="pNo" placeholder="No" inputmode="numeric" style="width:70px"><input id="pAd" placeholder="Adı Soyadı" style="flex:1"></div>
       <button class="btn ikincil" id="pEkle" style="margin-top:6px">＋ Ekle</button></details></div>
@@ -1622,8 +1637,13 @@ function projeOrnekEkrani(sube){
   document.querySelectorAll("[data-ps]").forEach(b=>b.onclick=()=>projeOrnekEkrani(b.dataset.ps));
   document.querySelectorAll("[data-pg]").forEach(b=>b.onclick=()=>paylas(projeMetni(sube,liste[+b.dataset.pg])));
   document.querySelectorAll("[data-psec]").forEach(s=>s.onchange=()=>{ const o=ogr[+s.dataset.psec]; if(s.value==="") delete mp.secim[ka(o)]; else mp.secim[ka(o)]=+s.value; kaydet(); yenile(); });
-  document.querySelectorAll("[data-pgo]").forEach(b=>b.onclick=()=>{ const o=ogr[+b.dataset.pgo]; paylas(`Sayın ${o.ad},\n\n`+projeMetni(sube,liste[sec(o)])); });
-  document.querySelectorAll("[data-psil]").forEach(b=>b.onclick=()=>{ const o=ogr[+b.dataset.psil]; if(!confirm(`${o.ad} listeden çıkarılsın mı?`)) return; delete mp.secim[ka(o)]; ogr.splice(+b.dataset.psil,1); mp.ogr[sube]=ogr; kaydet(); yenile(); });
+  $("#pExcel").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; e.target.value="";
+    try{ const l=await matExceldenAl(await f.arrayBuffer()); if(!l.length) return bildir("Matematik alan öğrenci bulunamadı.");
+      const var_=new Set(ogr.map(o=>o.no+"|"+o.ad)), yeni=l.filter(o=>!var_.has(o.no+"|"+o.ad));
+      if(!confirm(`${sube} listesine ${yeni.length} öğrenci eklensin mi?\n${yeni.map(o=>o.ad).join(", ")}`)) return;
+      mp.ogr[sube]=ogr.concat(yeni); kaydet(); yenile(); }
+    catch(err){ bildir("Okunamadı: "+err.message); } };
+  document.querySelectorAll("[data-psil]").forEach(b=>b.onclick=()=>{ const o=ogr[+b.dataset.psil]; if(!confirm(`${o.ad} listeden çıkarılsın mı?`)) return; delete mp.secim[ka(o)]; mp.cikan=mp.cikan||{}; mp.cikan[sube+"|"+o.no+"|"+o.ad]=true; ogr.splice(+b.dataset.psil,1); mp.ogr[sube]=ogr; kaydet(); yenile(); });
   $("#pEkle").onclick=()=>{ const ad=$("#pAd").value.trim(), no=$("#pNo").value.trim(); if(!ad) return bildir("Ad yazın."); ogr.push({no,ad}); mp.ogr[sube]=ogr; kaydet(); yenile(); };
 }
 
@@ -1842,7 +1862,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 28</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 29</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
