@@ -1114,6 +1114,12 @@ function haftaBasi(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()
 function prog(k){ S.programlar=S.programlar||{}; return S.programlar[k]; }
 function ozelVeri(){ S.ozel=S.ozel||{}; const o=S.ozel; o.ucret=o.ucret||{}; o.yoklama=o.yoklama||{}; o.odemeler=o.odemeler||[]; o.ekstra=o.ekstra||{}; o.gizli=o.gizli||{}; o.veliTel=o.veliTel||{}; if(!o._telafiV31) telafiOnar(o); ekstraSlotaTasi(o); return o; }
 function adAnahtar(a){ const m={ç:"c",ğ:"g",ı:"i",ö:"o",ş:"s",ü:"u",â:"a",î:"i",û:"u"}; return String(a||"").trim().replace(/\s+/g," ").toLocaleLowerCase("tr").replace(/[çğıöşüâîû]/g,c=>m[c]); }
+function geldiIsle(o,gl){ // o tarihte kaydı yoksa: programdaki saatine, yoksa ekstra olarak "Geldi"
+  const p=(S.programlar||{}).ozel;
+  gl.forEach(({ad,tarih})=>{ if(Object.entries(o.yoklama).some(([k,y])=>k.startsWith(tarih+"|")&&adAnahtar(y.ad)===adAnahtar(ad))) return;
+    const g=gunNo(new Date(tarih+"T12:00")), j=p?p.saatler.map((_,j)=>j).find(j=>adAnahtar(p.hucre[g+"|"+j])===adAnahtar(ad)&&!o.yoklama[tarih+"|"+g+"|"+j]):undefined;
+    let key; if(j!==undefined) key=tarih+"|"+g+"|"+j; else { key=tarih+"|x|"+Date.now()+Math.floor(Math.random()*1000); o.ekstra[key]={ad,saat:""}; }
+    o.yoklama[key]={ad,durum:"geldi",ucret:+o.ucret[ad]||0}; }); }
 function ekstraSlotaTasi(o){ // programdaki kendi saatine denk gelen ekstra/telafi kaydı normal derse aktarılır
   const p=(S.programlar||{}).ozel; if(!p) return; let degisti=false;
   Object.entries(o.ekstra).forEach(([key,e])=>{ const y=o.yoklama[key]; if(!e||!y) return; const t=key.slice(0,10), g=gunNo(new Date(t+"T12:00"));
@@ -1581,11 +1587,15 @@ function paketAc(){
       const mp=matProje(); ss.forEach(x=>mp.ogr[x]=j.matProje[x]); kaydet(); bildir("Öğrenciler yüklendi."); projeOrnekEkrani(ss[0]); return true; }
     if(j.gizle&&!j.programlar){ if(!confirm(`Şu öğrenciler ödeme listesinden çıkarılsın mı?\n${j.gizle.join(", ")}\n(Programda ve yoklamada kalırlar.)`)) return true;
       const o=ozelVeri(); j.gizle.forEach(a=>o.gizli[a]=true); kaydet(); bildir("Ödeme listesi güncellendi."); anaSayfa(); return true; }
+    if(j.geldi&&!j.ders&&!j.programlar){ const o=ozelVeri(), gl=j.geldi.map(x=>({ad:kanonAd(x.ad,o),tarih:x.tarih}));
+      if(!confirm(`Bu dersler "Geldi" olarak eklensin mi?\n${gl.map(x=>x.ad+": "+trTarih(x.tarih)).join("\n")}`)) return true;
+      geldiIsle(o,gl); kaydet(); bildir("Dersler eklendi."); programEkrani("ozel",{sekme:"odeme"}); return true; }
     if(j.ders&&!j.programlar){ const p=prog("ozel"); if(!p){ bildir("Önce özel ders programı olmalı."); return true; }
       const o=ozelVeri(); j.ders.forEach(d=>d.ad=kanonAd(d.ad,o)); const sat=j.ders.map(d=>{ const j2=p.saatler.findIndex(s=>s.bas===d.saat), es=j2>=0?(p.hucre[d.gun+"|"+j2]||"").trim():""; return `${d.ad}: ${GUN_UZUN[d.gun]} ${d.saat}${es&&es!==d.ad?" ("+es+" yerine)":""}`; });
-      if(!confirm(`Özel ders programına eklensin mi?\n${sat.join("\n")}`)) return true;
+      const gl=(j.geldi||[]).map(x=>({ad:kanonAd(x.ad,o),tarih:x.tarih}));
+      if(!confirm(`Özel ders programına eklensin mi?\n${sat.join("\n")}${gl.length?`\n\nYapılan dersler (Geldi):\n${gl.map(x=>x.ad+": "+trTarih(x.tarih)).join("\n")}`:""}`)) return true;
       j.ders.forEach(d=>{ const jj=saatEkle(p,d.saat,d.bit); p.hucre[d.gun+"|"+jj]=d.ad; delete o.gizli[d.ad]; if(d.ucret&&!o.ucret[d.ad]) o.ucret[d.ad]=d.ucret; });
-      ekstraSlotaTasi(o); kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
+      ekstraSlotaTasi(o); geldiIsle(o,gl); kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
     const adlar=Object.keys(j.programlar||{}).map(x=>PROGRAM_TURLERI[x]?.ad||x).join(", ");
     if(!confirm(`Şu programlar yüklensin mi?\n${adlar}\n(Aynı adlı mevcut programların yerine geçer.)`)) return true;
     S.programlar=Object.assign(S.programlar||{},j.programlar); if(j.ucret) Object.assign(ozelVeri().ucret,j.ucret);
