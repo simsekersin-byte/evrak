@@ -1112,7 +1112,31 @@ const isoTarih=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"
 const gunNo=d=>(d.getDay()+6)%7;
 function haftaBasi(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()); x.setDate(x.getDate()-gunNo(x)); return x; }
 function prog(k){ S.programlar=S.programlar||{}; return S.programlar[k]; }
-function ozelVeri(){ S.ozel=S.ozel||{}; const o=S.ozel; o.ucret=o.ucret||{}; o.yoklama=o.yoklama||{}; o.odemeler=o.odemeler||[]; o.ekstra=o.ekstra||{}; o.gizli=o.gizli||{}; o.veliTel=o.veliTel||{}; return o; }
+function ozelVeri(){ S.ozel=S.ozel||{}; const o=S.ozel; o.ucret=o.ucret||{}; o.yoklama=o.yoklama||{}; o.odemeler=o.odemeler||[]; o.ekstra=o.ekstra||{}; o.gizli=o.gizli||{}; o.veliTel=o.veliTel||{}; if(!o._telafiV31) telafiOnar(o); return o; }
+function adAnahtar(a){ return String(a||"").trim().replace(/\s+/g," ").toLocaleLowerCase("tr"); }
+function kayitliAdlar(o){ const p=(S.programlar||{}).ozel, set=new Set(Object.keys(o.ucret)); if(p) Object.values(p.hucre).forEach(t=>t&&t.trim()&&set.add(t.trim())); return [...set]; }
+function kanonAd(ad,o){ o=o||ozelVeri(); const k=adAnahtar(ad); return kayitliAdlar(o).find(a=>adAnahtar(a)===k)||String(ad||"").trim(); }
+function telafiOnar(o){ // Sürüm 31: işaretlenmemiş geçmiş ekstra/telafi dersleri "Geldi" sayılır, yazım farkı olan adlar düzeltilir
+  o._telafiV31=1; const bugun=isoTarih(new Date());
+  Object.entries(o.ekstra).forEach(([key,e])=>{ if(!e) return; const ad=kanonAd(e.ad,o); e.ad=ad; const y=o.yoklama[key];
+    if(y){ if(y.ad!==ad&&adAnahtar(y.ad)===adAnahtar(ad)){ y.ad=ad; if(!+y.ucret) y.ucret=+o.ucret[ad]||0; } }
+    else if(key.slice(0,10)<=bugun) o.yoklama[key]={ad,durum:"geldi",ucret:+o.ucret[ad]||0}; });
+  try{ localStorage.setItem(ANAHTAR, JSON.stringify(S)); }catch(e){} }
+function ekstraEkrani(tarih,geri){
+  const o=ozelVeri(), adlar=ozelOgrenciler().filter(a=>!o.gizli[a]);
+  ekran("Ekstra / telafi dersi",`<div class="kart"><h2>${trTarih(tarih)}</h2>
+      <label>Öğrenci</label><select id="exAd">${adlar.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join("")}<option value="">+ Listede yok, yeni ad yaz</option></select>
+      <div id="exYeniKutu" ${adlar.length?"hidden":""}><label>Yeni öğrencinin adı</label><input id="exYeni" type="text"></div>
+      <label>Saat (isteğe bağlı)</label><input id="exSaat" type="time">
+      <label>Durum</label><select id="exDurum"><option value="geldi">✓ Ders yapıldı (Geldi) — ücrete eklenir</option><option value="">Henüz yapılmadı (sonra işaretlerim)</option></select>
+      <div class="butonlar"><button class="btn" id="exKaydet">Ekle</button></div>
+      <p class="ipucu">"Ders yapıldı" seçilirse bu dersin ücreti (2 ders) hemen öğrencinin borcuna eklenir.</p></div>`,{geri});
+  const sec=$("#exAd"); sec.onchange=()=>{ $("#exYeniKutu").hidden=!!sec.value; };
+  $("#exKaydet").onclick=()=>{ const ad=kanonAd(sec.value||$("#exYeni").value,o); if(!ad) return bildir("Öğrenci seçin.");
+    const key=tarih+"|x|"+Date.now(); o.ekstra[key]={ad,saat:$("#exSaat").value||""};
+    if($("#exDurum").value==="geldi") o.yoklama[key]={ad,durum:"geldi",ucret:+o.ucret[ad]||0};
+    kaydet(); bildir(ad+" için telafi dersi eklendi."); geri(); };
+}
 const saatSira=p=>p.saatler.map((_,j)=>j).sort((a,b)=>String(p.saatler[a].bas).padStart(5,"0").localeCompare(String(p.saatler[b].bas).padStart(5,"0")));
 function gunDersleri(p,g){ return saatSira(p).map(i=>({i,s:p.saatler[i],t:(p.hucre[g+"|"+i]||"").trim()})).filter(x=>x.t); }
 function sonrakiDers(p){
@@ -1171,7 +1195,7 @@ function programEkrani(k,secenek={}){
     govde=`<div class="hafta-nav" style="margin-bottom:8px"><button class="nav-ok" id="oncekiH">‹</button><div class="hafta-bilgi"><b>${GUN_UZUN[g]}</b><span>${trTarih(d.tarih)}${d.tarih===bugunIso?" · <em>bugün</em>":""}</span><input type="date" id="tarihGit" class="tarih-git" value="${d.tarih}" aria-label="Tarihe git"></div><button class="nav-ok" id="sonrakiH">›</button></div>
       <div class="gun-cipleri">${gunler.map((x,i)=>`<button class="gun-cip ${i===g?"aktif":""} ${isoTarih(x)===bugunIso?"bugun":""}" data-tr="${isoTarih(x)}">${GUN_KISA[i]}<b>${x.getDate()}</b></button>`).join("")}</div>
       <div class="kart" style="padding:6px 12px">${(ozel?dersler.filter(x=>x.t):dersler.filter(x=>x.t||dersler.some(y=>y.t))).map(satir).join("")||`<p style="padding:12px 0">Bu gün ders yok.</p>`}
-      ${ekstralar.map(([key,e])=>{ const y=o.yoklama[key]; return `<div class="ders-satir"><div class="ders-saat">${esc(e.saat||"")}<br><span>ekstra</span></div><div class="ders-icerik">${esc(e.ad)}</div><div class="yoklama">${["geldi","gelmedi","iptal"].map(du=>`<button class="yk ${y&&y.durum===du?"sec-"+du:""}" data-yk="${key}" data-ad="${esc(e.ad)}" data-du="${du}">${{geldi:"✓ Geldi",gelmedi:"✗ Gelmedi",iptal:"İptal"}[du]}</button>`).join("")}<button class="yk" data-ekstra-sil="${key}">Sil</button></div></div>`; }).join("")}
+      ${ekstralar.map(([key,e])=>{ const y=o.yoklama[key]; return `<div class="ders-satir"><div class="ders-saat">${esc(e.saat||"")}<br><span>ekstra</span></div><div class="ders-icerik">${esc(e.ad)}${y?"":`<span class="mini-hesap borc">İşaretlenmedi: ücrete eklenmesi için ✓ Geldi'ye dokunun</span>`}</div><div class="yoklama">${["geldi","gelmedi","iptal"].map(du=>`<button class="yk ${y&&y.durum===du?"sec-"+du:""}" data-yk="${key}" data-ad="${esc(e.ad)}" data-du="${du}">${{geldi:"✓ Geldi",gelmedi:"✗ Gelmedi",iptal:"İptal"}[du]}</button>`).join("")}<button class="yk" data-ekstra-sil="${key}">Sil</button></div></div>`; }).join("")}
       </div>
       ${kurs?(()=>{ const ek=Object.entries(kv.ekstra).filter(([key])=>key.startsWith(d.tarih+"|")); return ek.map(([key,e])=>`<div class="ders-satir"><div class="ders-saat">ekstra</div><div class="ders-icerik">${e.adet} ders${e.not?" · "+esc(e.not):""}</div><div class="yoklama"><button class="yk" data-kek-sil="${key}">Sil</button></div></div>`).join("")+`<div class="butonlar"><button class="btn ikincil" id="kursEkstra">+ Ekstra / telafi dersi</button></div>`; })():""}
       ${ozel?yersizKart():""}
@@ -1199,7 +1223,7 @@ function programEkrani(k,secenek={}){
   document.querySelectorAll("[data-kek-sil]").forEach(b=>b.onclick=()=>{ delete kv.ekstra[b.dataset.kekSil]; kaydet(); yenile(); });
   const ke=$("#kursEkstra"); if(ke) ke.onclick=()=>{ const a=prompt("Kaç ders (saat) yapıldı?","2"); const adet=parseInt(a); if(!(adet>0)) return; const not=prompt("Not (ör. sınıf adı, isteğe bağlı):","")||""; kv.ekstra[d.tarih+"|x|"+Date.now()]={adet,not}; kaydet(); yenile(); };
   const gsb=$("#gunSaat"); if(gsb) gsb.onclick=()=>dersGunleriEkrani();
-  const ee=$("#ekstraEkle"); if(ee) ee.onclick=()=>{ const ad=prompt("Öğrencinin adı:"); if(!ad||!ad.trim()) return; const saat=prompt("Saat (ör. 20:00):","")||""; const key=d.tarih+"|x|"+Date.now(); o.ekstra[key]={ad:ad.trim(),saat}; kaydet(); yenile(); };
+  const ee=$("#ekstraEkle"); if(ee) ee.onclick=()=>ekstraEkrani(d.tarih,()=>programEkrani(k,{tarih:d.tarih}));
 }
 /* ---------- Ders uyarıları: haftalık tekrarlı takvim (.ics), 1 dk önce alarm ---------- */
 function okulTatilGunleri(){ // yüklü yıllık planlardaki ara tatil haftaları ve haftalar arası boşluklar
@@ -1890,7 +1914,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 30</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 31</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
