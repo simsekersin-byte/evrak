@@ -1112,9 +1112,15 @@ const isoTarih=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"
 const gunNo=d=>(d.getDay()+6)%7;
 function haftaBasi(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()); x.setDate(x.getDate()-gunNo(x)); return x; }
 function prog(k){ S.programlar=S.programlar||{}; return S.programlar[k]; }
-function ozelVeri(){ S.ozel=S.ozel||{}; const o=S.ozel; o.ucret=o.ucret||{}; o.yoklama=o.yoklama||{}; o.odemeler=o.odemeler||[]; o.ekstra=o.ekstra||{}; o.gizli=o.gizli||{}; o.veliTel=o.veliTel||{}; if(!o._telafiV31) telafiOnar(o); return o; }
-function adAnahtar(a){ return String(a||"").trim().replace(/\s+/g," ").toLocaleLowerCase("tr"); }
-function kayitliAdlar(o){ const p=(S.programlar||{}).ozel, set=new Set(Object.keys(o.ucret)); if(p) Object.values(p.hucre).forEach(t=>t&&t.trim()&&set.add(t.trim())); return [...set]; }
+function ozelVeri(){ S.ozel=S.ozel||{}; const o=S.ozel; o.ucret=o.ucret||{}; o.yoklama=o.yoklama||{}; o.odemeler=o.odemeler||[]; o.ekstra=o.ekstra||{}; o.gizli=o.gizli||{}; o.veliTel=o.veliTel||{}; if(!o._telafiV31) telafiOnar(o); ekstraSlotaTasi(o); return o; }
+function adAnahtar(a){ const m={ç:"c",ğ:"g",ı:"i",ö:"o",ş:"s",ü:"u",â:"a",î:"i",û:"u"}; return String(a||"").trim().replace(/\s+/g," ").toLocaleLowerCase("tr").replace(/[çğıöşüâîû]/g,c=>m[c]); }
+function ekstraSlotaTasi(o){ // programdaki kendi saatine denk gelen ekstra/telafi kaydı normal derse aktarılır
+  const p=(S.programlar||{}).ozel; if(!p) return; let degisti=false;
+  Object.entries(o.ekstra).forEach(([key,e])=>{ const y=o.yoklama[key]; if(!e||!y) return; const t=key.slice(0,10), g=gunNo(new Date(t+"T12:00"));
+    const j=p.saatler.map((_,j)=>j).find(j=>{ const h=(p.hucre[g+"|"+j]||"").trim(); return h&&adAnahtar(h)===adAnahtar(e.ad)&&!o.yoklama[t+"|"+g+"|"+j]; });
+    if(j===undefined) return; const ad=(p.hucre[g+"|"+j]).trim(); o.yoklama[t+"|"+g+"|"+j]={...y,ad,ucret:+y.ucret||+o.ucret[ad]||0}; delete o.yoklama[key]; delete o.ekstra[key]; degisti=true; });
+  if(degisti) kaydet(); }
+function kayitliAdlar(o){ const p=(S.programlar||{}).ozel, set=new Set(); if(p) Object.values(p.hucre).forEach(t=>t&&t.trim()&&set.add(t.trim())); Object.keys(o.ucret).forEach(a=>set.add(a)); Object.values(o.yoklama).forEach(y=>y&&y.ad&&set.add(y.ad)); return [...set]; }
 function kanonAd(ad,o){ o=o||ozelVeri(); const k=adAnahtar(ad); return kayitliAdlar(o).find(a=>adAnahtar(a)===k)||String(ad||"").trim(); }
 function telafiOnar(o){ // Sürüm 31: işaretlenmemiş geçmiş ekstra/telafi dersleri "Geldi" sayılır, yazım farkı olan adlar düzeltilir
   o._telafiV31=1; const bugun=isoTarih(new Date());
@@ -1300,11 +1306,17 @@ function ozelOdemeEkrani(k,sekme){
   ekran("Özel Ders",`${sekme}
     <div class="kart"><div class="ozet-satir"><div><span>Ders ücretleri</span><b>${tl(top.borc)}</b></div><div><span>Ödenen</span><b class="tamam">${tl(top.odenen)}</b></div><div><span>Kalan</span><b class="${top.kalan>0?"borc":""}">${tl(top.kalan)}</b></div></div></div>
     ${liste.map(a=>{ const h=ogrHesap(a), u=o.ucret[a]; return `<button class="ogr-kart" data-ogr="${esc(a)}"><div><b>${esc(a)}</b><span>${u?tl(u)+" / ders":"ücret girilmedi"} · ${h.ders} geliş (${h.ders*GELIS_DERS} ders)</span><span>Ödenen: <b class="tamam">${tl(h.odenen)}</b> · Kalan: <b class="${h.kalan>0?"borc":""}">${tl(Math.max(0,h.kalan))}</b></span></div><div class="${h.kalan>0?"borc":h.kalan<0?"fazla":h.ders?"tamam":"soluk"}">${h.kalan>0?tl(h.kalan)+" borç":h.kalan<0?tl(-h.kalan)+" avans":h.ders?"✓ ödendi":"—"}</div></button>`; }).join("")||`<div class="kart"><p>Henüz öğrenci yok.</p></div>`}
-    <div class="butonlar"><button class="btn ikincil" id="yeniOgr">+ Öğrenci ekle</button></div>
+    <div class="butonlar"><button class="btn ikincil" id="yeniOgr">+ Öğrenci ekle</button><button class="btn ikincil" id="listedenCikar">✕ Listeden çıkar</button></div>
     ${disari.length?`<details><summary>Ödeme listesinde olmayanlar (${disari.length})</summary><p class="ipucu">Bu öğrenciler programda ve yoklamada görünür, ödeme listesinde görünmez. Geri almak için dokunun.</p>${disari.map(a=>`<button class="yk" data-geri="${esc(a)}" style="margin:4px">${esc(a)} ↩</button>`).join("")}</details>`:""}`,{geri:anaSayfa});
   document.querySelectorAll("[data-geri]").forEach(b=>b.onclick=()=>{ delete o.gizli[b.dataset.geri]; kaydet(); ozelOdemeEkrani(k,sekme); });
   document.querySelectorAll("[data-sk]").forEach(b=>b.onclick=()=>programEkrani(k,{sekme:b.dataset.sk}));
   document.querySelectorAll("[data-ogr]").forEach(b=>b.onclick=()=>ozelOgrenciEkrani(b.dataset.ogr));
+  $("#listedenCikar").onclick=()=>{ const sec=new Set();
+    ekran("Listeden çıkar",`<div class="kart"><p>Ödeme listesinden çıkarmak istediğiniz öğrencilere dokunun, sonra "Çıkar"a basın. Programda ve yoklamada kalırlar; istediğiniz zaman geri alabilirsiniz.</p>
+      ${liste.map(a=>`<label class="is-satir"><input type="checkbox" data-cik="${esc(a)}"><span>${esc(a)}</span></label>`).join("")||"<p>Listede öğrenci yok.</p>"}
+      <div class="butonlar"><button class="btn" id="cikarTamam">Çıkar</button></div></div>`,{geri:()=>ozelOdemeEkrani(k,sekme)});
+    document.querySelectorAll("[data-cik]").forEach(c=>c.onchange=()=>{ c.checked?sec.add(c.dataset.cik):sec.delete(c.dataset.cik); });
+    $("#cikarTamam").onclick=()=>{ if(!sec.size) return bildir("Öğrenci seçin."); sec.forEach(a=>o.gizli[a]=true); kaydet(); bildir(sec.size+" öğrenci listeden çıkarıldı."); ozelOdemeEkrani(k,sekme); }; };
   $("#yeniOgr").onclick=()=>{ const ad=prompt("Öğrencinin adı:"); if(!ad||!ad.trim()) return; const u=prompt("Ders başı ücret (₺):",""); o.ucret[ad.trim()]=+String(u||"0").replace(",",".")||0; kaydet(); ozelOdemeEkrani(k,sekme); };
 }
 function ozelOgrenciEkrani(ad){
@@ -1570,10 +1582,10 @@ function paketAc(){
     if(j.gizle&&!j.programlar){ if(!confirm(`Şu öğrenciler ödeme listesinden çıkarılsın mı?\n${j.gizle.join(", ")}\n(Programda ve yoklamada kalırlar.)`)) return true;
       const o=ozelVeri(); j.gizle.forEach(a=>o.gizli[a]=true); kaydet(); bildir("Ödeme listesi güncellendi."); anaSayfa(); return true; }
     if(j.ders&&!j.programlar){ const p=prog("ozel"); if(!p){ bildir("Önce özel ders programı olmalı."); return true; }
-      const o=ozelVeri(), sat=j.ders.map(d=>{ const j2=p.saatler.findIndex(s=>s.bas===d.saat), es=j2>=0?(p.hucre[d.gun+"|"+j2]||"").trim():""; return `${d.ad}: ${GUN_UZUN[d.gun]} ${d.saat}${es&&es!==d.ad?" ("+es+" yerine)":""}`; });
+      const o=ozelVeri(); j.ders.forEach(d=>d.ad=kanonAd(d.ad,o)); const sat=j.ders.map(d=>{ const j2=p.saatler.findIndex(s=>s.bas===d.saat), es=j2>=0?(p.hucre[d.gun+"|"+j2]||"").trim():""; return `${d.ad}: ${GUN_UZUN[d.gun]} ${d.saat}${es&&es!==d.ad?" ("+es+" yerine)":""}`; });
       if(!confirm(`Özel ders programına eklensin mi?\n${sat.join("\n")}`)) return true;
       j.ders.forEach(d=>{ const jj=saatEkle(p,d.saat,d.bit); p.hucre[d.gun+"|"+jj]=d.ad; delete o.gizli[d.ad]; if(d.ucret&&!o.ucret[d.ad]) o.ucret[d.ad]=d.ucret; });
-      kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
+      ekstraSlotaTasi(o); kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
     const adlar=Object.keys(j.programlar||{}).map(x=>PROGRAM_TURLERI[x]?.ad||x).join(", ");
     if(!confirm(`Şu programlar yüklensin mi?\n${adlar}\n(Aynı adlı mevcut programların yerine geçer.)`)) return true;
     S.programlar=Object.assign(S.programlar||{},j.programlar); if(j.ucret) Object.assign(ozelVeri().ucret,j.ucret);
@@ -1914,7 +1926,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 31</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 32</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
