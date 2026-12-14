@@ -644,21 +644,20 @@ function subeAnaliz(d){
 }
 const adListe=l=>l.map(o=>`${o.adB} (${o.no})`).join(", ");
 function sokGorusmeVeri(d,b){
-  const a=subeAnaliz(d), n=a.ogr.length;
+  const a=subeAnaliz(d), n=a.ogr.length, f=x=>x.ort.toFixed(1).replace(".",",");
   const zayifD=[...a.dersler].filter(x=>x.basarisiz).sort((x,y)=>x.yuzde-y.yuzde||x.ort-y.ort);
   const iyi=[...a.dersler].sort((x,y)=>y.ort-x.ort).slice(0,3);
-  const dz=zayifD.slice(0,3).map(x=>`${x.ad} (başarı %${x.yuzde}, ortalama ${x.ort.toFixed(1).replace(".",",")})`).join(", ");
-  const p=[];
-  p.push(`1. Toplantı sınıf rehber öğretmeni {OGRETMEN} tarafından açıldı. Yoklama yapıldı, kurul üyelerinin hazır olduğu görüldü.`);
-  p.push(`2. {SUBE} şubesinde ${d.donem.toLocaleLowerCase("tr-TR")} sonu itibarıyla ${n} öğrenci bulunduğu belirtildi. e-Okul dönem sonu not çizelgesi ve devamsızlık listesi kurul üyeleriyle birlikte incelendi.`);
-  p.push(`3. Ders başarı durumları değerlendirildi. ${n} öğrenciden ${a.z0.length}'${ekBas(a.z0.length)} tüm derslerden başarılıdır. 1 dersten zayıfı olan ${a.z1.length}, 2 dersten zayıfı olan ${a.z2.length}, 3 dersten zayıfı olan ${a.z3.length}, 3'ten fazla dersten zayıfı olan ${a.z4.length} öğrenci bulunmaktadır${a.dvzB.length?`; ${a.dvzB.length} öğrenci devamsızlıktan başarısız sayılmıştır`:""}. Başarı oranı en düşük dersler ${dz||"bulunmamaktadır"}; başarı ortalaması en yüksek dersler ${iyi.map(x=>`${x.ad} (${x.ort.toFixed(1).replace(".",",")})`).join(", ")} olarak belirlendi. Ders bazında ayrıntılı tablo EK-1'dedir.`);
-  if(zayifD[0]) p.push(`4. ${zayifD[0].ad} dersinde ${zayifD[0].n} öğrenciden ${zayifD[0].basarisiz} öğrencinin başarısız olduğu görüldü. Ders öğretmeni ile birlikte eksik kazanımların belirlenmesi, telafi ve pekiştirme çalışmaları yapılması önerildi.${zayifD[1]?` ${zayifD[1].ad} dersinde de ${zayifD[1].basarisiz} öğrencinin başarısız olduğu belirtildi.`:""}`);
+  const dz=zayifD.slice(0,3).map(x=>`${x.ad} (başarı %${x.yuzde}, ortalama ${f(x)})`).join(", ");
   const cok=[...a.z3,...a.z4].sort((x,y)=>y.zayif.length-x.zayif.length);
-  p.push(`${p.length+1}. Üç ve daha fazla dersten zayıfı olan öğrenciler: ${cok.length?adListe(cok):"bulunmamaktadır"}. Bu öğrencilerin velileriyle görüşülmesi, rehberlik servisine bildirilmesi ve destekleme ve yetiştirme kurslarına yönlendirilmesi önerildi. Zayıfı olan öğrencilerin listesi EK-2'dedir.`);
-  p.push(`${p.length+1}. Devam-devamsızlık durumu görüşüldü. `+(a.dvzB.length?a.dvzB.map(o=>`${o.adB} (${o.no}) ${sayiTr(o.oz)} gün özürsüz devamsızlık nedeniyle devamsızlıktan başarısız sayılmıştır`).join("; ")+". ":"Devamsızlıktan başarısız öğrenci bulunmamaktadır. ")+(a.risk.length?`Devamsızlığı yüksek olan ve takip edilmesi gereken öğrenciler: ${a.risk.map(o=>`${o.adB} (özürsüz ${sayiTr(o.oz)}, toplam ${sayiTr(o.top)} gün)`).join(", ")}. Bu öğrencilerin velilerine devamsızlık sınırlarının (özürsüz ${DVZ_OZURSUZ_SINIR} gün, toplam ${DVZ_TOPLAM_SINIR} gün) hatırlatılması kararlaştırıldı. Ayrıntılar EK-3'tedir.`:"Devamsızlık sınırına yaklaşan öğrenci bulunmamaktadır."));
-  p.push(`${p.length+1}. Sınıf kurallarının tüm öğretmenlerce aynı şekilde uygulanması, ders içi katılım ve ödev takibinde ortak tutum sergilenmesi gerektiği vurgulandı.`);
-  p.push(`${p.length+1}. Öğrencilerin sosyal etkinliklere ve kulüp çalışmalarına katılımının teşvik edilmesi önerildi.`);
-  p.push(`${p.length+1}. Dilek ve temenniler bölümünde söz alan olmadı ve toplantı sona erdi.`);
+  const p=[];
+  p.push(`Toplantı {SUBE} sınıf rehber öğretmeni {OGRETMEN} başkanlığında, şubede derse giren öğretmenlerin katılımıyla açıldı. e-Okul ${d.donem.toLocaleLowerCase("tr-TR")} sonu not çizelgesi ve devamsızlık listesi kurul üyeleriyle birlikte incelendi ve gündem maddelerine geçildi.`);
+  p.push(`1. Öğrencilerin başarı durumları ve başarıyı artırmak için alınacak önlemler görüşüldü. Şubede ${n} öğrenci bulunmaktadır; bunlardan ${a.z0.length}'${ekBas(a.z0.length)} tüm derslerden başarılıdır. 1 dersten zayıfı olan ${a.z1.length}, 2 dersten zayıfı olan ${a.z2.length}, 3 dersten zayıfı olan ${a.z3.length}, 3'ten fazla dersten zayıfı olan ${a.z4.length} öğrenci vardır${a.dvzB.length?`; ${a.dvzB.length} öğrenci devamsızlıktan başarısız sayılmıştır`:""}. Başarı oranı en düşük dersler ${dz||"bulunmamaktadır"}; başarı ortalaması en yüksek dersler ${iyi.map(x=>`${x.ad} (${f(x)})`).join(", ")} olarak belirlendi.${zayifD[0]?` ${zayifD[0].ad} dersinde ${zayifD[0].n} öğrenciden ${zayifD[0].basarisiz} öğrencinin başarısız olduğu görüldü; eksik kazanımların belirlenerek telafi ve pekiştirme çalışmaları yapılması önerildi.`:""} Üç ve daha fazla dersten zayıfı olan öğrenciler: ${cok.length?adListe(cok):"bulunmamaktadır"}. Bu öğrencilerin velileriyle görüşülmesi ve destekleme ve yetiştirme kurslarına yönlendirilmesi önerildi. Ders bazında başarı tablosu EK-1'de, zayıfı olan öğrencilerin listesi EK-2'dedir.`);
+  p.push(`2. Özel eğitim ve BEP öğrencilerinin durumları görüşüldü. {SUBE} şubesinde özel eğitim ihtiyacı olan veya bireyselleştirilmiş eğitim programı (BEP) uygulanan öğrenci bulunmadığı belirtildi.`);
+  p.push(`3. Öğrencilerin devam-devamsızlık ve davranış durumları görüşüldü. `+(a.dvzB.length?a.dvzB.map(o=>`${o.adB} (${o.no}) ${sayiTr(o.oz)} gün özürsüz devamsızlık nedeniyle devamsızlıktan başarısız sayılmıştır`).join("; ")+". ":"Devamsızlıktan başarısız öğrenci bulunmamaktadır. ")+(a.risk.length?`Devamsızlığı yüksek olan ve takip edilmesi gereken öğrenciler: ${a.risk.map(o=>`${o.adB} (özürsüz ${sayiTr(o.oz)}, toplam ${sayiTr(o.top)} gün)`).join(", ")}. Bu öğrencilerin velilerine devamsızlık sınırlarının (özürsüz ${DVZ_OZURSUZ_SINIR} gün, toplam ${DVZ_TOPLAM_SINIR} gün) hatırlatılması kararlaştırıldı. Ayrıntılar EK-3'tedir. `:"Devamsızlık sınırına yaklaşan öğrenci bulunmamaktadır. ")+`Öğrencilerin davranışlarının genel olarak olumlu olduğu, sınıf kurallarının tüm öğretmenlerce aynı şekilde uygulanması gerektiği belirtildi.`);
+  p.push(`4. Öğretmen-öğrenci-veli iş birliği görüşüldü. Başarısı düşük ve devamsızlığı yüksek öğrencilerin velileriyle sınıf rehber öğretmeni ve ders öğretmenlerince görüşülmesi, velilerin e-Okul Veli Bilgilendirme Sistemi üzerinden not ve devamsızlıkları düzenli takip etmeye teşvik edilmesi önerildi.`);
+  p.push(`5. Proje ve performans ödev durumları görüşüldü. Proje ödevlerinin öğrencilere dağıtıldığı belirtildi. Teslim tarihlerinin öğrencilere hatırlatılması, performans çalışmalarının zamanında değerlendirilerek e-Okul'a işlenmesi önerildi.`);
+  p.push(`6. Maddi durumu olmayan öğrencilerin tespiti konusu görüşüldü. Ekonomik desteğe ihtiyacı olduğu düşünülen öğrencilerin gizlilik içinde rehberlik servisine ve okul idaresine bildirilmesi kararlaştırıldı.`);
+  p.push(`Gündemde görüşülecek başka konu kalmadığından toplantı sona erdi.`);
   return p.join("\n\n");
 }
 function ekBas(n){ n=Math.abs(Math.round(n)); if(n===0) return "ı"; const b=n%10, o=Math.floor(n/10)%10;
@@ -673,6 +672,9 @@ function sokKararVeri(d){
   if(a.z1.length+a.z2.length) k.push(`Bir veya iki dersten zayıfı olan öğrencilerle ilgili ders öğretmenlerince bireysel çalışma önerileri verilmesine ve ikinci dönem takiplerinin yapılmasına,`);
   if(a.dvzB.length) k.push(`Devamsızlıktan başarısız sayılan ${adListe(a.dvzB)} ile ilgili durumun velisine yazılı olarak bildirilmesine ve rehberlik servisi ile birlikte takip edilmesine,`);
   if(a.risk.length) k.push(`Devamsızlığı yüksek olan öğrencilerin velileriyle görüşülerek devamsızlık sınırlarının hatırlatılmasına ve devamsızlık takibinin sınıf rehber öğretmenince düzenli yapılmasına,`);
+  k.push(`Velilerin e-Okul Veli Bilgilendirme Sistemi üzerinden not ve devamsızlıkları düzenli takip etmeye teşvik edilmesine,`);
+  k.push(`Proje ve performans çalışmalarının teslim tarihlerinin öğrencilere hatırlatılmasına,`);
+  k.push(`Maddi desteğe ihtiyacı olan öğrencilerin gizlilik içinde rehberlik servisine ve okul idaresine bildirilmesine,`);
   k.push(`Sınıf kurallarının tüm öğretmenlerce ortak uygulanmasına,`);
   k.push(`Tüm derslerden başarılı olan öğrencilerin onurlandırılarak teşvik edilmesine`);
   return k.join("\n");
@@ -727,31 +729,31 @@ const EVRAKLAR = {
       {id:"eokul",tur:"ozel",ciz:subeVeriKutusuCiz,bagla:subeVeriKutusuBagla},
       {id:"ekler",ad:"e-Okul tabloları tutanağa EK olarak eklensin mi?",tur:"secim",secenek:["Evet","Hayır"],v:()=>"Evet"},
       {id:"tarih",ad:"Tarih",tur:"date",v:bugun},
-      {id:"saat",ad:"Saat",tur:"time",v:()=>"15:30"},
-      {id:"yer",ad:"Yer",tur:"text",v:()=>"Öğretmenler Odası"},
-      {id:"gundem",ad:"Gündem maddeleri",ipucu:"Her satır bir madde",tur:"metin",v:()=>`Açılış ve yoklama
-{SUBE} şubesinin genel durumunun değerlendirilmesi
-Öğrencilerin ders başarı durumlarının değerlendirilmesi
-Devam-devamsızlık durumu
-Başarısı düşük ve özel ilgi gerektiren öğrencilerin belirlenmesi
-Öğretmenler arasında ortak tutum ve davranış birliği
-Öğrencilerin sosyal etkinliklere katılımı
-Dilek ve temenniler`},
-      {id:"gorusme",ad:"Görüşmeler",ipucu:"Paragrafları boş satırla ayırın",tur:"metin",uzun:true,veriOncelik:x=>!!subeVeriAl(S.okul.sube,x.donem),v:x=>subeVeriAl(S.okul.sube,x.donem)?sokGorusmeVeri(subeVeriAl(S.okul.sube,x.donem)):`1. Toplantı sınıf rehber öğretmeni {OGRETMEN} tarafından açıldı. Yoklama yapıldı, kurul üyelerinin hazır olduğu görüldü.
+      {id:"saat",ad:"Saat",tur:"time",v:()=>"13:00"},
+      {id:"yer",ad:"Yer",tur:"text",v:()=>"Konferans Salonu"},
+      {id:"onayUnvan",ad:"Onaylayan (UYGUNDUR)",tur:"secim",secenek:["Müdür Yardımcısı","Okul Müdürü"],v:()=>S.okul.mudurYrd?"Müdür Yardımcısı":"Okul Müdürü",yenidenCiz:true,sifirla:["onayAd"]},
+      {id:"onayAd",ad:"Onaylayanın adı soyadı",tur:"text",v:x=>(x.onayUnvan==="Okul Müdürü"?S.okul.mudur:S.okul.mudurYrd)||""},
+      {id:"gundem",ad:"Gündem maddeleri",ipucu:"Her satır bir madde (okul müdürlüğünün yazısındaki sırayla)",tur:"metin",v:()=>`Öğrencilerin başarı durumları ve başarıyı artırmak için alınacak önlemler
+Özel eğitim ve BEP öğrencilerinin durumlarının görüşülmesi
+Öğrencilerin devam devamsızlık ve davranış durumlarının görüşülmesi
+Öğretmen-öğrenci-veli iş birliği
+Proje ve performans ödev durumlarının görüşülmesi
+Maddi durumu olmayan öğrencilerin tespiti`},
+      {id:"gorusme",ad:"Görüşmeler",ipucu:"Paragrafları boş satırla ayırın",tur:"metin",uzun:true,veriOncelik:x=>!!subeVeriAl(S.okul.sube,x.donem),v:x=>subeVeriAl(S.okul.sube,x.donem)?sokGorusmeVeri(subeVeriAl(S.okul.sube,x.donem)):`Toplantı {SUBE} sınıf rehber öğretmeni {OGRETMEN} başkanlığında, şubede derse giren öğretmenlerin katılımıyla açıldı ve gündem maddelerine geçildi.
 
-2. {SUBE} şubesinde {MEVCUT} öğrenci ({KIZ} kız, {ERKEK} erkek) bulunduğu belirtildi. Sınıfın genel olarak uyumlu olduğu, derslere katılımın orta düzeyde olduğu ifade edildi.
+1. Öğrencilerin başarı durumları ders öğretmenlerince değerlendirildi. Başarısı düşük öğrenciler belirlendi; bu öğrencilerin velileriyle görüşülmesi ve destekleme ve yetiştirme kurslarına yönlendirilmesi önerildi.
 
-3. Ders öğretmenleri kendi derslerindeki başarı durumlarını değerlendirdi. Matematik dersinde temel kavramlarda eksikleri olan öğrenciler bulunduğu belirtildi.
+2. Özel eğitim ve BEP öğrencilerinin durumları görüşüldü. {SUBE} şubesinde özel eğitim ihtiyacı olan veya BEP uygulanan öğrenci bulunmadığı belirtildi.
 
-4. Devamsızlık yapan öğrencilerin velileriyle görüşüldüğü ve takibin sürdüğü bildirildi.
+3. Öğrencilerin devam-devamsızlık ve davranış durumları görüşüldü. Devamsızlığı yüksek öğrencilerin velilerine devamsızlık sınırlarının hatırlatılması, sınıf kurallarının tüm öğretmenlerce aynı şekilde uygulanması kararlaştırıldı.
 
-5. Başarısı düşük öğrencilerin listesi çıkarıldı. Bu öğrencilerin rehberlik servisine bildirilmesi ve velileriyle görüşülmesi önerildi.
+4. Öğretmen-öğrenci-veli iş birliği görüşüldü. Velilerin e-Okul Veli Bilgilendirme Sistemi üzerinden not ve devamsızlıkları düzenli takip etmeye teşvik edilmesi önerildi.
 
-6. Sınıf kurallarının tüm öğretmenlerce aynı şekilde uygulanması gerektiği vurgulandı.
+5. Proje ve performans ödev durumları görüşüldü. Proje ödevlerinin teslim tarihlerinin öğrencilere hatırlatılması ve performans çalışmalarının zamanında e-Okul'a işlenmesi gerektiği belirtildi.
 
-7. Öğrencilerin sosyal etkinliklere ve kulüp çalışmalarına katılımının teşvik edilmesi önerildi.
+6. Maddi durumu olmayan öğrencilerin tespiti konusu görüşüldü. Ekonomik desteğe ihtiyacı olduğu düşünülen öğrencilerin gizlilik içinde rehberlik servisine ve okul idaresine bildirilmesi kararlaştırıldı.
 
-8. Dilek ve temenniler bölümünde söz alan olmadı ve toplantı sona erdi.`},
+Gündemde görüşülecek başka konu kalmadığından toplantı sona erdi.`},
       {id:"karar",ad:"Alınan kararlar",ipucu:"Her satır bir karar",tur:"metin",veriOncelik:x=>!!subeVeriAl(S.okul.sube,x.donem),v:x=>subeVeriAl(S.okul.sube,x.donem)?sokKararVeri(subeVeriAl(S.okul.sube,x.donem)):`Başarısı düşük öğrencilerin rehberlik servisine bildirilmesine ve velilerinin okula davet edilmesine,
 Devamsızlık takibinin sınıf rehber öğretmeni tarafından düzenli yapılmasına,
 Sınıf kurallarının tüm öğretmenlerce ortak uygulanmasına,
@@ -769,7 +771,7 @@ Başarılı öğrencilerin onurlandırılarak teşvik edilmesine`},
         B.h("ALINAN KARARLAR"), ...maddeler(satirlar(doldur(v.karar,b))), B.bosluk(),
         B.h("KURUL ÜYELERİ"),
         B.imza([{ad:b.OGRETMEN,unvan:"Sınıf Rehber Öğretmeni"},...ogretmenler.filter(o=>BUYUK(o.ad)!==BUYUK(b.OGRETMEN)).map(o=>({ad:o.ad,unvan:`${o.ders} Öğretmeni`})),...(b.REHBER?[{ad:b.REHBER,unvan:"Rehber Öğretmen"}]:[])]),
-        onay(b,v.tarih),
+        B.imza([{ust:"UYGUNDUR", ad:v.onayAd||"................", unvan:v.onayUnvan||"Okul Müdürü", alt:trTarih(v.tarih)}],1),
         ...((d=>d&&v.ekler!=="Hayır"?[B.sayfa(),...B.baslik(BUYUK(`${b.SUBE} şubesi ${v.donem} ŞÖK tutanağı ekleri`)),B.bosluk(),...sokEkler(d)]:[])(subeVeriAl(S.okul.sube,v.donem)))
       ];
     }
@@ -2048,7 +2050,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 33</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 34</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
