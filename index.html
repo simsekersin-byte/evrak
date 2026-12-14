@@ -610,11 +610,122 @@ function gorusmeOtomatik(gundem){
   return satirlar(gundem).map((g,i)=>`${i+1}. maddede ${g.replace(/^\d+[.)-]\s*/,"").toLocaleLowerCase("tr-TR")} konusu görüşüldü. `+(i===0?`Toplantı {BASKAN} tarafından açıldı, yoklama yapıldı ve tüm üyelerin hazır olduğu görüldü.`:`Üyeler görüşlerini paylaştı.`)).join("\n\n");
 }
 
+/* =========================================================
+   e-OKUL ŞUBE VERİSİ (not çizelgesi + devamsızlık) → ŞÖK
+   Öğrenci adları repoda yok; dosyadan/yapıştırarak telefona yüklenir.
+   S.subeVeri["9/C|1. Dönem"] = {dersler:[...], ogrenciler:[{no,ad,notlar:[..],dvz:{ozursuz,ozurlu},dvzBasarisiz}]}
+   ========================================================= */
+const DVZ_OZURSUZ_SINIR=10, DVZ_TOPLAM_SINIR=30;
+function adBas(s){ return String(s||"").toLocaleLowerCase("tr-TR").replace(/(^|[\s-])(\S)/g,(m,a,b)=>a+b.toLocaleUpperCase("tr-TR")); }
+const sayiTr=(x,k=1)=>x==null?"":(Number.isInteger(x)?String(x):x.toFixed(k).replace(/0+$/,"").replace(/\.$/,"")).replace(".",",");
+function subeVeriAnahtar(sube,donem){ return (sube||S.okul.sube)+"|"+(donem||"1. Dönem"); }
+function subeVeriAl(sube,donem){ return (S.subeVeri||{})[subeVeriAnahtar(sube,donem)]||null; }
+function subeVeriOku(metin){
+  let d; try{ d=JSON.parse(String(metin).trim().replace(/^﻿/,"")); }catch(e){ throw new Error("Dosya okunamadı (biçim hatalı)."); }
+  if(!d||d.tur!=="eokul-sube-verisi"||!Array.isArray(d.dersler)||!Array.isArray(d.ogrenciler)) throw new Error("Bu dosya e-Okul şube verisi değil.");
+  return d;
+}
+function subeVeriKaydet(d){
+  S.subeVeri=S.subeVeri||{}; S.subeVeri[subeVeriAnahtar(d.sube,d.donem)]=d;
+  if(!S.ogrenciler.length) S.ogrenciler=d.ogrenciler.map(o=>({no:o.no,ad:o.ad,cins:""}));
+  kaydet();
+}
+function subeAnaliz(d){
+  const gec=d.gecmeNotu||50, og=d.ogrenciler;
+  const dersler=d.dersler.map((ad,i)=>{ const l=og.map(o=>o.notlar[i]).filter(x=>x!=null&&x!==""); const bsz=l.filter(x=>x<gec).length;
+    return {ad,n:l.length,basarili:l.length-bsz,basarisiz:bsz,yuzde:l.length?Math.round((l.length-bsz)*100/l.length):0,ort:l.length?Math.round(l.reduce((a,b)=>a+b,0)/l.length*10)/10:0}; });
+  const ogr=og.map(o=>{ const zayif=d.dersler.map((ad,i)=>({ad,p:o.notlar[i]})).filter(x=>x.p!=null&&x.p!==""&&x.p<gec);
+    const oz=+o.dvz?.ozursuz||0, ozl=+o.dvz?.ozurlu||0, top=oz+ozl;
+    const dvzB=!!o.dvzBasarisiz||oz>DVZ_OZURSUZ_SINIR||top>DVZ_TOPLAM_SINIR;
+    const risk=!dvzB&&(oz>=DVZ_OZURSUZ_SINIR/2||top>=DVZ_TOPLAM_SINIR/2);
+    return {...o,adB:o.ad,zayif:dvzB?[]:zayif,oz,ozl,top,dvzB,risk}; });
+  const grup=n=>ogr.filter(o=>!o.dvzB&&(n===4?o.zayif.length>3:o.zayif.length===n));
+  return {dersler,ogr,gec,z0:grup(0),z1:grup(1),z2:grup(2),z3:grup(3),z4:grup(4),dvzB:ogr.filter(o=>o.dvzB),risk:ogr.filter(o=>o.risk).sort((a,b)=>b.oz-a.oz||b.top-a.top)};
+}
+const adListe=l=>l.map(o=>`${o.adB} (${o.no})`).join(", ");
+function sokGorusmeVeri(d,b){
+  const a=subeAnaliz(d), n=a.ogr.length;
+  const zayifD=[...a.dersler].filter(x=>x.basarisiz).sort((x,y)=>x.yuzde-y.yuzde||x.ort-y.ort);
+  const iyi=[...a.dersler].sort((x,y)=>y.ort-x.ort).slice(0,3);
+  const dz=zayifD.slice(0,3).map(x=>`${x.ad} (başarı %${x.yuzde}, ortalama ${x.ort.toFixed(1).replace(".",",")})`).join(", ");
+  const p=[];
+  p.push(`1. Toplantı sınıf rehber öğretmeni {OGRETMEN} tarafından açıldı. Yoklama yapıldı, kurul üyelerinin hazır olduğu görüldü.`);
+  p.push(`2. {SUBE} şubesinde ${d.donem.toLocaleLowerCase("tr-TR")} sonu itibarıyla ${n} öğrenci bulunduğu belirtildi. e-Okul dönem sonu not çizelgesi ve devamsızlık listesi kurul üyeleriyle birlikte incelendi.`);
+  p.push(`3. Ders başarı durumları değerlendirildi. ${n} öğrenciden ${a.z0.length}'${ekBas(a.z0.length)} tüm derslerden başarılıdır. 1 dersten zayıfı olan ${a.z1.length}, 2 dersten zayıfı olan ${a.z2.length}, 3 dersten zayıfı olan ${a.z3.length}, 3'ten fazla dersten zayıfı olan ${a.z4.length} öğrenci bulunmaktadır${a.dvzB.length?`; ${a.dvzB.length} öğrenci devamsızlıktan başarısız sayılmıştır`:""}. Başarı oranı en düşük dersler ${dz||"bulunmamaktadır"}; başarı ortalaması en yüksek dersler ${iyi.map(x=>`${x.ad} (${x.ort.toFixed(1).replace(".",",")})`).join(", ")} olarak belirlendi. Ders bazında ayrıntılı tablo EK-1'dedir.`);
+  if(zayifD[0]) p.push(`4. ${zayifD[0].ad} dersinde ${zayifD[0].n} öğrenciden ${zayifD[0].basarisiz} öğrencinin başarısız olduğu görüldü. Ders öğretmeni ile birlikte eksik kazanımların belirlenmesi, telafi ve pekiştirme çalışmaları yapılması önerildi.${zayifD[1]?` ${zayifD[1].ad} dersinde de ${zayifD[1].basarisiz} öğrencinin başarısız olduğu belirtildi.`:""}`);
+  const cok=[...a.z3,...a.z4].sort((x,y)=>y.zayif.length-x.zayif.length);
+  p.push(`${p.length+1}. Üç ve daha fazla dersten zayıfı olan öğrenciler: ${cok.length?adListe(cok):"bulunmamaktadır"}. Bu öğrencilerin velileriyle görüşülmesi, rehberlik servisine bildirilmesi ve destekleme ve yetiştirme kurslarına yönlendirilmesi önerildi. Zayıfı olan öğrencilerin listesi EK-2'dedir.`);
+  p.push(`${p.length+1}. Devam-devamsızlık durumu görüşüldü. `+(a.dvzB.length?a.dvzB.map(o=>`${o.adB} (${o.no}) ${sayiTr(o.oz)} gün özürsüz devamsızlık nedeniyle devamsızlıktan başarısız sayılmıştır`).join("; ")+". ":"Devamsızlıktan başarısız öğrenci bulunmamaktadır. ")+(a.risk.length?`Devamsızlığı yüksek olan ve takip edilmesi gereken öğrenciler: ${a.risk.map(o=>`${o.adB} (özürsüz ${sayiTr(o.oz)}, toplam ${sayiTr(o.top)} gün)`).join(", ")}. Bu öğrencilerin velilerine devamsızlık sınırlarının (özürsüz ${DVZ_OZURSUZ_SINIR} gün, toplam ${DVZ_TOPLAM_SINIR} gün) hatırlatılması kararlaştırıldı. Ayrıntılar EK-3'tedir.`:"Devamsızlık sınırına yaklaşan öğrenci bulunmamaktadır."));
+  p.push(`${p.length+1}. Sınıf kurallarının tüm öğretmenlerce aynı şekilde uygulanması, ders içi katılım ve ödev takibinde ortak tutum sergilenmesi gerektiği vurgulandı.`);
+  p.push(`${p.length+1}. Öğrencilerin sosyal etkinliklere ve kulüp çalışmalarına katılımının teşvik edilmesi önerildi.`);
+  p.push(`${p.length+1}. Dilek ve temenniler bölümünde söz alan olmadı ve toplantı sona erdi.`);
+  return p.join("\n\n");
+}
+function ekBas(n){ n=Math.abs(Math.round(n)); if(n===0) return "ı"; const b=n%10, o=Math.floor(n/10)%10;
+  if(b) return ["","i","si","ü","ü","i","sı","si","i","u"][b];
+  if(o) return ["","u","si","u","ı","si","ı","i","i","ı"][o];
+  return n%1000===0?"i":"ü"; }
+function sokKararVeri(d){
+  const a=subeAnaliz(d), zayifD=a.dersler.filter(x=>x.basarisiz&&x.yuzde<80).sort((x,y)=>x.yuzde-y.yuzde).map(x=>x.ad);
+  const k=[];
+  if(zayifD.length) k.push(`Başarı oranı düşük olan ${zayifD.join(", ")} derslerinde eksik kazanımların belirlenerek telafi ve pekiştirme çalışmaları yapılmasına, öğrencilerin destekleme ve yetiştirme kurslarına yönlendirilmesine,`);
+  if(a.z3.length+a.z4.length) k.push(`Üç ve daha fazla dersten zayıfı olan öğrencilerin velilerinin okula davet edilerek bilgilendirilmesine ve bu öğrencilerin rehberlik servisine bildirilmesine,`);
+  if(a.z1.length+a.z2.length) k.push(`Bir veya iki dersten zayıfı olan öğrencilerle ilgili ders öğretmenlerince bireysel çalışma önerileri verilmesine ve ikinci dönem takiplerinin yapılmasına,`);
+  if(a.dvzB.length) k.push(`Devamsızlıktan başarısız sayılan ${adListe(a.dvzB)} ile ilgili durumun velisine yazılı olarak bildirilmesine ve rehberlik servisi ile birlikte takip edilmesine,`);
+  if(a.risk.length) k.push(`Devamsızlığı yüksek olan öğrencilerin velileriyle görüşülerek devamsızlık sınırlarının hatırlatılmasına ve devamsızlık takibinin sınıf rehber öğretmenince düzenli yapılmasına,`);
+  k.push(`Sınıf kurallarının tüm öğretmenlerce ortak uygulanmasına,`);
+  k.push(`Tüm derslerden başarılı olan öğrencilerin onurlandırılarak teşvik edilmesine`);
+  return k.join("\n");
+}
+function sokEkler(d){
+  const a=subeAnaliz(d), cik=[];
+  cik.push(B.h(`EK-1: DERS BAŞARI DURUMU (${d.donem}, e-Okul ${trTarih(d.kaynakTarih)})`));
+  cik.push(B.tablo([["Ders","Öğrenci","Başarılı","Başarısız","Başarı %","Ortalama"],...a.dersler.map(x=>[x.ad,String(x.n),String(x.basarili),String(x.basarisiz),String(x.yuzde),x.ort.toFixed(1).replace(".",",")].map((t,i)=>i?{text:t,hiza:"center",dolgu:x.yuzde<80&&i>=3}:t))],{baslikSatiri:true,genislik:[40,12,12,12,12,12],boyut:20}));
+  if(d.notuGirilmeyen&&d.notuGirilmeyen.length) cik.push(B.p(`Not: ${d.notuGirilmeyen.join(", ")} derslerinin puanları çizelgede yer almamaktadır. Geçme notu ${a.gec}'dir.`,{hiza:"left"}));
+  cik.push(B.h("EK-2: ZAYIFI OLAN ÖĞRENCİLER"));
+  cik.push(B.tablo([["Tüm dersleri geçen","1 zayıf","2 zayıf","3 zayıf","3'ten fazla","Devamsızlıktan başarısız"],[a.z0,a.z1,a.z2,a.z3,a.z4,a.dvzB].map(l=>({text:String(l.length),hiza:"center"}))],{baslikSatiri:true,boyut:20}));
+  const zl=[...a.z4,...a.z3,...a.z2,...a.z1].sort((x,y)=>y.zayif.length-x.zayif.length||x.no-y.no);
+  cik.push(B.tablo([["S.No","No","Adı Soyadı","Zayıf","Zayıf olduğu dersler (puan)"],...zl.map((o,i)=>[String(i+1),o.no,o.adB,{text:String(o.zayif.length),hiza:"center"},o.zayif.map(z=>`${z.ad} (${sayiTr(z.p,2)})`).join(", ")])],{baslikSatiri:true,genislik:[7,8,26,8,51],boyut:18}));
+  cik.push(B.h("EK-3: DEVAMSIZLIK DURUMU"));
+  const dl=[...a.dvzB,...a.risk];
+  if(dl.length) cik.push(B.tablo([["No","Adı Soyadı","Özürsüz","Özürlü","Toplam","Kalan özürsüz hak","Durum"],...dl.map(o=>[o.no,o.adB,...[o.oz,o.ozl,o.top].map(x=>({text:sayiTr(x),hiza:"center"})),{text:o.dvzB?"—":sayiTr(Math.max(0,DVZ_OZURSUZ_SINIR-o.oz)),hiza:"center"},o.dvzB?{text:"Devamsızlıktan başarısız",bold:true}:"Takip edilecek"])],{baslikSatiri:true,genislik:[8,28,11,11,11,13,18],boyut:18}));
+  else cik.push(B.p("Devamsızlığı yüksek öğrenci bulunmamaktadır.",{hiza:"left"}));
+  const ort=a.ogr.length?a.ogr.reduce((s,o)=>s+o.top,0)/a.ogr.length:0;
+  cik.push(B.p(`Karneye yansıyan devamsızlıklar esas alınmıştır. Sınıfın öğrenci başına ortalama devamsızlığı ${sayiTr(Math.round(ort*10)/10)} gündür. "Takip edilecek": özürsüz devamsızlığı ${DVZ_OZURSUZ_SINIR/2} gün veya toplam devamsızlığı ${DVZ_TOPLAM_SINIR/2} gün ve üzeri olan öğrenciler.`,{hiza:"left"}));
+  return cik;
+}
+function subeVeriKutusuCiz(v){
+  const d=subeVeriAl(S.okul.sube,v.donem);
+  const a=d&&subeAnaliz(d);
+  return `<div class="kart" style="background:#f7fafc;border:1px solid var(--cizgi);box-shadow:none;margin-top:12px">
+    <h2 style="font-size:15px">📊 e-Okul not ve devamsızlık verisi (${esc(S.okul.sube)}, ${esc(v.donem||"")})</h2>
+    ${d?`<p>✅ Yüklü: <b>${d.ogrenciler.length} öğrenci, ${d.dersler.length} ders</b> · e-Okul ${esc(trTarih(d.kaynakTarih))}</p>
+      <p>Tüm dersleri geçen ${a.z0.length} · 1 zayıf ${a.z1.length} · 2 zayıf ${a.z2.length} · 3 zayıf ${a.z3.length} · 3'ten fazla ${a.z4.length} · devamsızlıktan başarısız ${a.dvzB.length} · devamsızlık takibi ${a.risk.length}</p>
+      <p class="ipucu">Görüşmeler ve kararlar bu verilerle kendiliğinden yazıldı; tablolar tutanağın sonuna EK olarak eklenir.</p>
+      <details><summary>Tabloları gör</summary><div class="kagit" style="padding:8px;font-size:12px">${htmlCiz(sokEkler(d))}</div></details>`
+     :`<p>Henüz yüklenmedi. Size gönderilen veri dosyasını (.json) seçin ya da içeriğini yapıştırın. Yüklenince görüşmeler, kararlar ve ek tablolar kendiliğinden hazırlanır.</p>`}
+    <div class="butonlar"><label class="btn ${d?"ikincil":""}" style="margin:0">📂 ${d?"Yeni dosya":"Veri dosyasını seç"}<input type="file" data-sv-dosya accept=".json,.txt,application/json,text/plain" hidden></label>
+      <button class="btn ikincil" data-sv-yapistir>📋 Yapıştır</button>${d?`<button class="btn tehlike" data-sv-sil>Sil</button>`:""}</div>
+    <div data-sv-kutu></div></div>`;
+}
+function subeVeriKutusuBagla(el,v,yenile){
+  if(!el) return;
+  const yukle=metin=>{ try{ const d=subeVeriOku(metin); subeVeriKaydet(d); if(d.donem!==v.donem) v.donem=d.donem; bildir(`${d.sube} ${d.donem}: ${d.ogrenciler.length} öğrenci yüklendi`); yenile(["gorusme","karar"]); }catch(e){ bildir(e.message); } };
+  el.querySelector("[data-sv-dosya]").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; e.target.value=""; yukle(await f.text()); };
+  el.querySelector("[data-sv-yapistir]").onclick=()=>{ const k=el.querySelector("[data-sv-kutu]");
+    k.innerHTML=`<label>Veriyi buraya yapıştırın</label><textarea class="uzun" data-sv-metin></textarea><button class="btn" data-sv-tamam style="margin-top:6px">Yükle</button>`;
+    k.querySelector("[data-sv-tamam]").onclick=()=>yukle(k.querySelector("[data-sv-metin]").value); };
+  const sil=el.querySelector("[data-sv-sil]");
+  if(sil) sil.onclick=()=>{ if(confirm("Bu dönemin e-Okul verisi silinsin mi?")){ delete S.subeVeri[subeVeriAnahtar(S.okul.sube,v.donem)]; kaydet(); yenile(["gorusme","karar"]); } };
+}
+
 const EVRAKLAR = {
   sok:{
     ad:"ŞÖK Tutanağı", sim:"🏫", acik:"Şube Öğretmenler Kurulu",
     alanlar:[
-      {id:"donem",ad:"Dönem",tur:"secim",secenek:["1. Dönem","2. Dönem"],v:()=>new Date().getMonth()>=1&&new Date().getMonth()<=6?"2. Dönem":"1. Dönem"},
+      {id:"donem",ad:"Dönem",tur:"secim",secenek:["1. Dönem","2. Dönem"],v:()=>new Date().getMonth()>=1&&new Date().getMonth()<=6?"2. Dönem":"1. Dönem",yenidenCiz:true,sifirla:["gorusme","karar"]},
+      {id:"eokul",tur:"ozel",ciz:subeVeriKutusuCiz,bagla:subeVeriKutusuBagla},
+      {id:"ekler",ad:"e-Okul tabloları tutanağa EK olarak eklensin mi?",tur:"secim",secenek:["Evet","Hayır"],v:()=>"Evet"},
       {id:"tarih",ad:"Tarih",tur:"date",v:bugun},
       {id:"saat",ad:"Saat",tur:"time",v:()=>"15:30"},
       {id:"yer",ad:"Yer",tur:"text",v:()=>"Öğretmenler Odası"},
@@ -626,7 +737,7 @@ Başarısı düşük ve özel ilgi gerektiren öğrencilerin belirlenmesi
 Öğretmenler arasında ortak tutum ve davranış birliği
 Öğrencilerin sosyal etkinliklere katılımı
 Dilek ve temenniler`},
-      {id:"gorusme",ad:"Görüşmeler",ipucu:"Paragrafları boş satırla ayırın",tur:"metin",uzun:true,v:()=>`1. Toplantı sınıf rehber öğretmeni {OGRETMEN} tarafından açıldı. Yoklama yapıldı, kurul üyelerinin hazır olduğu görüldü.
+      {id:"gorusme",ad:"Görüşmeler",ipucu:"Paragrafları boş satırla ayırın",tur:"metin",uzun:true,veriOncelik:x=>!!subeVeriAl(S.okul.sube,x.donem),v:x=>subeVeriAl(S.okul.sube,x.donem)?sokGorusmeVeri(subeVeriAl(S.okul.sube,x.donem)):`1. Toplantı sınıf rehber öğretmeni {OGRETMEN} tarafından açıldı. Yoklama yapıldı, kurul üyelerinin hazır olduğu görüldü.
 
 2. {SUBE} şubesinde {MEVCUT} öğrenci ({KIZ} kız, {ERKEK} erkek) bulunduğu belirtildi. Sınıfın genel olarak uyumlu olduğu, derslere katılımın orta düzeyde olduğu ifade edildi.
 
@@ -641,7 +752,7 @@ Dilek ve temenniler`},
 7. Öğrencilerin sosyal etkinliklere ve kulüp çalışmalarına katılımının teşvik edilmesi önerildi.
 
 8. Dilek ve temenniler bölümünde söz alan olmadı ve toplantı sona erdi.`},
-      {id:"karar",ad:"Alınan kararlar",ipucu:"Her satır bir karar",tur:"metin",v:()=>`Başarısı düşük öğrencilerin rehberlik servisine bildirilmesine ve velilerinin okula davet edilmesine,
+      {id:"karar",ad:"Alınan kararlar",ipucu:"Her satır bir karar",tur:"metin",veriOncelik:x=>!!subeVeriAl(S.okul.sube,x.donem),v:x=>subeVeriAl(S.okul.sube,x.donem)?sokKararVeri(subeVeriAl(S.okul.sube,x.donem)):`Başarısı düşük öğrencilerin rehberlik servisine bildirilmesine ve velilerinin okula davet edilmesine,
 Devamsızlık takibinin sınıf rehber öğretmeni tarafından düzenli yapılmasına,
 Sınıf kurallarının tüm öğretmenlerce ortak uygulanmasına,
 Öğrencilerin destekleme ve yetiştirme kurslarına yönlendirilmesine,
@@ -658,7 +769,8 @@ Başarılı öğrencilerin onurlandırılarak teşvik edilmesine`},
         B.h("ALINAN KARARLAR"), ...maddeler(satirlar(doldur(v.karar,b))), B.bosluk(),
         B.h("KURUL ÜYELERİ"),
         B.imza([{ad:b.OGRETMEN,unvan:"Sınıf Rehber Öğretmeni"},...ogretmenler.filter(o=>BUYUK(o.ad)!==BUYUK(b.OGRETMEN)).map(o=>({ad:o.ad,unvan:`${o.ders} Öğretmeni`})),...(b.REHBER?[{ad:b.REHBER,unvan:"Rehber Öğretmen"}]:[])]),
-        onay(b,v.tarih)
+        onay(b,v.tarih),
+        ...((d=>d&&v.ekler!=="Hayır"?[B.sayfa(),...B.baslik(BUYUK(`${b.SUBE} şubesi ${v.donem} ŞÖK tutanağı ekleri`)),B.bosluk(),...sokEkler(d)]:[])(subeVeriAl(S.okul.sube,v.donem)))
       ];
     }
   },
@@ -752,7 +864,7 @@ Aralık | Sınav kaygısıyla başa çıkma | Tüm sınıf katıldı`; }},
       {id:"bireysel",ad:"Öğrenci ile bireysel görüşme sayısı",tur:"number",v:()=>""},
       {id:"veliGor",ad:"Veli görüşmesi sayısı",tur:"number",v:()=>""},
       {id:"yonlendir",ad:"Rehberlik servisine yönlendirilen öğrenci sayısı",tur:"number",v:()=>""},
-      {id:"devamsiz",ad:"Devamsızlık sorunu olan öğrenci sayısı",tur:"number",v:()=>""},
+      {id:"devamsiz",ad:"Devamsızlık sorunu olan öğrenci sayısı",tur:"number",v:()=>{ const d=subeVeriAl(S.okul.sube,"1. Dönem"); if(!d) return ""; const a=subeAnaliz(d); return String(a.dvzB.length+a.risk.length); }},
       {id:"degerlendirme",ad:"Genel değerlendirme",tur:"metin",v:()=>`{SUBE} sınıfında {DONEM} itibarıyla sınıf rehberlik programında yer alan etkinlikler büyük ölçüde uygulanmıştır. Öğrencilerin etkinliklere katılımı genel olarak iyi düzeydedir. Sınıf içi iletişim ve uyum olumludur.`},
       {id:"sorun",ad:"Karşılaşılan sorunlar ve öneriler",tur:"metin",v:()=>`Bazı öğrencilerde ders çalışma alışkanlığının yetersiz olduğu gözlenmiştir. Bu öğrencilerle bireysel görüşmelerin sürdürülmesi ve velilerle iş birliğinin artırılması önerilmektedir.`},
     ],
@@ -1936,7 +2048,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 32</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 33</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
@@ -2013,7 +2125,7 @@ function evrakForm(id){
   const v=Object.assign({},kayit.degerler), degisen=new Set(kayit.degisen||[]);
   const sablon=S.sablonlar[id]||{};
   const anahtar=a=>id==="zumre"?a.id+"|"+v.toplanti:a.id;
-  const varsayilan=a=>(a.tur==="metin"&&sablon[anahtar(a)]!=null)?sablon[anahtar(a)]:(a.v?a.v(v):"");
+  const varsayilan=a=>(a.tur==="metin"&&sablon[anahtar(a)]!=null&&!(a.veriOncelik&&a.veriOncelik(v)))?sablon[anahtar(a)]:(a.v?a.v(v):"");
   function yenile(){ for(const a of ev.alanlar){ if(a.tur==="plan"||a.tur==="ozel") continue; if(!degisen.has(a.id)||v[a.id]==null) v[a.id]=varsayilan(a); } }
   yenile();
   const alanHtml=a=>{
@@ -2036,7 +2148,7 @@ function evrakForm(id){
   `,{geri:()=>{sakla();anaSayfa();}});
   function sakla(){ S.kayitlar[id]={degerler:v,degisen:[...degisen]}; kaydet(); }
   const kap=$("#ekran");
-  for(const a of ev.alanlar) if(a.tur==="ozel"&&a.bagla) a.bagla(kap.querySelector(`[data-ozel="${a.id}"]`),v,()=>{sakla();evrakForm(id);});
+  for(const a of ev.alanlar) if(a.tur==="ozel"&&a.bagla) a.bagla(kap.querySelector(`[data-ozel="${a.id}"]`),v,sifirla=>{(sifirla||[]).forEach(x=>degisen.delete(x));sakla();evrakForm(id);});
   kap.oninput=e=>{
     const a=e.target.dataset.a; if(!a) return;
     v[a]=e.target.value; degisen.add(a);
