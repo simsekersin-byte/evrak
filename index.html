@@ -660,7 +660,7 @@ function projeMadde(){
 function projeEk(){
   const p=projeOzet(); if(!p) return [];
   return [B.h(`EK-4: PROJE ÖDEVİ DAĞILIMI${p.verilis?` (veriliş ${trTarih(p.verilis)})`:""}`),
-    B.tablo([["Ders","Ders Öğretmeni","Öğrenci"],...p.dersler.map(([d,n])=>[dersAdiGuzel(d),dersOgretmeni(d),{text:String(n),hiza:"center"}]),[{text:"Toplam",bold:true},"",{text:String(p.verilen.length),hiza:"center",bold:true}]],{baslikSatiri:true,genislik:[40,40,20],boyut:20}),
+    B.tablo([["Ders","Ders Öğretmeni","İmza","Öğrenci"],...p.dersler.map(([d,n])=>[dersAdiGuzel(d),dersOgretmeni(d),"\n",{text:String(n),hiza:"center"}]),[{text:"Toplam",bold:true},"","",{text:String(p.verilen.length),hiza:"center",bold:true}]],{baslikSatiri:true,genislik:[32,32,22,14],boyut:20}),
     B.tablo([["Sıra","No","Adı Soyadı","Proje Dersi","Ders Öğretmeni"],...p.alan.map((x,i)=>[String(i+1),x.no,x.ad,x.ders?dersAdiGuzel(x.ders):"— (verilmedi)",x.ders?dersOgretmeni(x.ders):""])],{baslikSatiri:true,genislik:[7,8,33,26,26],boyut:18})];
 }
 function sokGorusmeVeri(d,b){
@@ -2071,7 +2071,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 36</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 37</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
