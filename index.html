@@ -1308,6 +1308,25 @@ function ogrHesap(ad){
   const borc=ders.reduce((t,[k,y])=>t+dersUcret(y),0), odenen=o.odemeler.filter(x=>x.ad===ad).reduce((t,x)=>t+(+x.tutar||0),0);
   return {ders:ders.length,borc,odenen,kalan:borc-odenen};
 }
+/* Ödeme dönemi: kaç gelişte bir ödeme alınır (öğrenci bazında, S.ozel.donem[ad]) */
+const DONEM_SECENEK=[1,2,4,6,8,10,12,16];
+function varsayilanDonem(ad){ const p=prog("ozel"); return p&&ogrYerleri(p,ad).length>=2?8:4; }
+function ogrDonem(ad){ const o=ozelVeri(), d=+(o.donem||{})[ad]; return d>0?d:varsayilanDonem(ad); }
+function donemHesap(ad){
+  const o=ozelVeri(), N=ogrDonem(ad);
+  const ders=Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad&&y.durum==="geldi").map(([k,y])=>({t:k.split("|")[0],tutar:dersUcret(y)})).sort((a,b)=>a.t.localeCompare(b.t));
+  let kalanPara=o.odemeler.filter(x=>x.ad===ad).reduce((t,x)=>t+(+x.tutar||0),0); const odenmemis=[];
+  ders.forEach(x=>{ if(kalanPara+0.005>=x.tutar) kalanPara-=x.tutar; else { odenmemis.push(x); kalanPara=0; } });
+  const birim=GELIS_DERS*(+o.ucret[ad]||0), pesin=!odenmemis.length&&birim>0?Math.floor((kalanPara+0.005)/birim):0;
+  const u=odenmemis.length, vadeli=u>=N;
+  // tahmini ödeme günü: programdaki saatlerine göre kalan geliş sayısı kadar ileri
+  let tahmini=null; const p=prog("ozel");
+  if(!vadeli&&p){ const yer=ogrYerleri(p,ad); let gerek=N-u+pesin; const x=new Date(); x.setHours(12,0,0,0);
+    for(let i=0;i<120&&gerek>0&&yer.length;i++){ const iso=isoTarih(x), g=gunNo(x);
+      yer.filter(k=>+k.split("|")[0]===g).forEach(k=>{ if(gerek>0&&!o.yoklama[iso+"|"+k]){ gerek--; if(!gerek) tahmini=iso; } }); x.setDate(x.getDate()+1); } }
+  return {N,u,vadeli,pesin,tahmini,ilk:odenmemis.length?odenmemis[0].t:null,tutar:odenmemis.slice(0,Math.max(N,u)).reduce((t,x)=>t+x.tutar,0)};
+}
+function donemYazi(dh){ return dh.vadeli?`💰 Ödeme zamanı: ${dh.u}/${dh.N} geliş`:`Ödeme dönemi: ${dh.u}/${dh.N} geliş${dh.pesin?` (+${dh.pesin} peşin)`:""}${dh.tahmini?` · tahmini ${trTarih(dh.tahmini).slice(0,5)}`:""}`; }
 let progDurum={};
 function programEkrani(k,secenek={}){
   const p=prog(k), tur=PROGRAM_TURLERI[k];
@@ -1444,9 +1463,12 @@ function kursOdemeEkrani(sekme){
 function ozelOdemeEkrani(k,sekme){
   const o=ozelVeri(), hepsi=ozelOgrenciler(), liste=hepsi.filter(a=>!o.gizli[a]), disari=hepsi.filter(a=>o.gizli[a]);
   const top=liste.reduce((t,a)=>{const h=ogrHesap(a); t.kalan+=h.kalan; t.odenen+=h.odenen; t.borc+=h.borc; return t;},{kalan:0,odenen:0,borc:0});
+  const dh0={}; liste.forEach(a=>dh0[a]=donemHesap(a)); const vadeliSay=liste.filter(a=>dh0[a].vadeli).length;
+  const sirali=[...liste.filter(a=>dh0[a].vadeli),...liste.filter(a=>!dh0[a].vadeli)];
   ekran("Özel Ders",`${sekme}
     <div class="kart"><div class="ozet-satir"><div><span>Ders ücretleri</span><b>${tl(top.borc)}</b></div><div><span>Ödenen</span><b class="tamam">${tl(top.odenen)}</b></div><div><span>Kalan</span><b class="${top.kalan>0?"borc":""}">${tl(top.kalan)}</b></div></div></div>
-    ${liste.map(a=>{ const h=ogrHesap(a), u=o.ucret[a]; return `<button class="ogr-kart" data-ogr="${esc(a)}"><div><b>${esc(a)}</b><span>${u?tl(u)+" / ders":"ücret girilmedi"} · ${h.ders} geliş (${h.ders*GELIS_DERS} ders)</span><span>Ödenen: <b class="tamam">${tl(h.odenen)}</b> · Kalan: <b class="${h.kalan>0?"borc":""}">${tl(Math.max(0,h.kalan))}</b></span></div><div class="${h.kalan>0?"borc":h.kalan<0?"fazla":h.ders?"tamam":"soluk"}">${h.kalan>0?tl(h.kalan)+" borç":h.kalan<0?tl(-h.kalan)+" avans":h.ders?"✓ ödendi":"—"}</div></button>`; }).join("")||`<div class="kart"><p>Henüz öğrenci yok.</p></div>`}
+    ${vadeliSay?`<div class="kart" style="border-left:4px solid var(--uyari)"><b>💰 Ödeme zamanı gelen: ${vadeliSay} öğrenci</b><p class="ipucu" style="margin:4px 0 0">Ödeme dönemini doldurmuş öğrenciler listenin başında.</p></div>`:""}
+    ${sirali.map(a=>{ const h=ogrHesap(a), u=o.ucret[a], dh=dh0[a]; return `<button class="ogr-kart" data-ogr="${esc(a)}"><div><b>${esc(a)}</b><span>${u?tl(u)+" / ders":"ücret girilmedi"} · ${h.ders} geliş (${h.ders*GELIS_DERS} ders)</span><span class="${dh.vadeli?"borc":""}">${donemYazi(dh)}</span><span>Ödenen: <b class="tamam">${tl(h.odenen)}</b> · Kalan: <b class="${h.kalan>0?"borc":""}">${tl(Math.max(0,h.kalan))}</b></span></div><div class="${h.kalan>0?"borc":h.kalan<0?"fazla":h.ders?"tamam":"soluk"}">${h.kalan>0?tl(h.kalan)+" borç":h.kalan<0?tl(-h.kalan)+" avans":h.ders?"✓ ödendi":"—"}</div></button>`; }).join("")||`<div class="kart"><p>Henüz öğrenci yok.</p></div>`}
     <div class="butonlar"><button class="btn ikincil" id="yeniOgr">+ Öğrenci ekle</button><button class="btn ikincil" id="listedenCikar">✕ Listeden çıkar</button></div>
     ${disari.length?`<details><summary>Ödeme listesinde olmayanlar (${disari.length})</summary><p class="ipucu">Bu öğrenciler programda ve yoklamada görünür, ödeme listesinde görünmez. Geri almak için dokunun.</p>${disari.map(a=>`<button class="yk" data-geri="${esc(a)}" style="margin:4px">${esc(a)} ↩</button>`).join("")}</details>`:""}`,{geri:anaSayfa});
   document.querySelectorAll("[data-geri]").forEach(b=>b.onclick=()=>{ delete o.gizli[b.dataset.geri]; kaydet(); ozelOdemeEkrani(k,sekme); });
@@ -1461,12 +1483,15 @@ function ozelOdemeEkrani(k,sekme){
   $("#yeniOgr").onclick=()=>{ const ad=prompt("Öğrencinin adı:"); if(!ad||!ad.trim()) return; const u=prompt("Ders başı ücret (₺):",""); o.ucret[ad.trim()]=+String(u||"0").replace(",",".")||0; kaydet(); ozelOdemeEkrani(k,sekme); };
 }
 function ozelOgrenciEkrani(ad){
-  const o=ozelVeri(), h=ogrHesap(ad);
+  const o=ozelVeri(), h=ogrHesap(ad), dh=donemHesap(ad), varD=varsayilanDonem(ad), secD=+(o.donem||{})[ad]||0;
   const hareket=[...Object.entries(o.yoklama).filter(([key,y])=>y.ad===ad).map(([key,y])=>({tarih:key.split("|")[0],tur:"ders",y,key})),
     ...o.odemeler.map((x,i)=>({...x,i})).filter(x=>x.ad===ad).map(x=>({tarih:x.tarih,tur:"odeme",x}))].sort((a,b)=>b.tarih.localeCompare(a.tarih));
   ekran(ad,`<div class="kart"><div class="ozet-satir"><div><span>Kalan</span><b class="${h.kalan>0?"borc":""}">${tl(h.kalan)}</b></div><div><span>Geliş / ders</span><b>${h.ders} / ${h.ders*GELIS_DERS}</b></div><div><span>Ödenen</span><b>${tl(h.odenen)}</b></div></div>
       <label>Ders başı ücret (₺)</label><input id="ucret" type="number" inputmode="decimal" value="${o.ucret[ad]??""}">
       <p class="ipucu">Her geliş 2 ders sayılır, yani her "Geldi" için bu ücretin 2 katı yazılır.</p>
+      <label>Ödeme dönemi (kaç gelişte bir ödeme alınır)</label><select id="donemSec">${[...new Set([...DONEM_SECENEK,dh.N])].sort((a,b)=>a-b).map(n=>`<option value="${n}" ${n===dh.N?"selected":""}>${n} geliş (${n*GELIS_DERS} ders)${n===varD?" – varsayılan":""}</option>`).join("")}<option value="diger">Başka sayı yaz…</option></select>
+      <div class="donem-durum ${dh.vadeli?"borc":""}" style="margin-top:8px"><b>${donemYazi(dh)}</b>${dh.vadeli?`<br><span>Ödenmemiş ${dh.u} gelişin tutarı: ${tl(dh.tutar)}${dh.ilk?` (ilk ödenmemiş ders ${trTarih(dh.ilk)})`:""}</span>`:dh.u?`<br><span class="soluk">Ödenmemiş: ${dh.u} geliş · ${tl(dh.tutar)}${dh.ilk?` (${trTarih(dh.ilk)}'den beri)`:""}</span>`:""}</div>
+      <p class="ipucu">${secD?"Bu öğrenci için siz seçtiniz.":`Programda haftada ${(()=>{const p=prog("ozel");return p?ogrYerleri(p,ad).length:0;})()} geliş görünüyor; varsayılan ${varD} geliş.`} Haftada 2 gelen için varsayılan 8 geliş (16 ders), haftada 1 gelen için 4 geliş (8 ders).</p>
       <div class="butonlar"><button class="btn" id="odemeEkle">💰 Ödeme al</button></div></div>
     <div class="kart"><h2>🗓 Geçmiş ders ekle</h2>
       <label>Tarih</label><input id="gTarih" type="date" max="${isoTarih(new Date())}" value="${isoTarih(new Date())}">
@@ -1478,7 +1503,7 @@ function ozelOgrenciEkrani(ad){
         <p class="ipucu">Bu tarihten dünü de kapsayacak şekilde, programdaki ${esc(ad)} derslerinin işaretlenmemiş olanları "Geldi" yapılır. Sonra gelmediği günleri tek tek düzeltebilirsiniz.</p>
         <button class="btn ikincil" id="tDoldur">Toplu doldur</button></details></div>
     <div class="kart"><h2>📄 Veliye hesap özeti</h2>
-      <label>Dönem</label><select id="donem"><option value="bu">Bu ay</option><option value="gecen">Geçen ay</option><option value="tum">Tüm zamanlar</option></select>
+      <label>Dönem</label><select id="donem"><option value="odenmemis">Ödenmemiş dersler (son ödemeden beri)</option><option value="bu">Bu ay</option><option value="gecen">Geçen ay</option><option value="tum">Tüm zamanlar</option></select>
       <label>Veli telefonu (WhatsApp)</label><input id="veliTel" type="tel" inputmode="tel" placeholder="05xx xxx xx xx" value="${esc(o.veliTel[ad]||"")}">
       <div class="butonlar"><button class="btn" id="waGonder">💬 WhatsApp ile veliye gönder</button><button class="btn ikincil" id="pdfGonder">📤 PDF oluştur ve gönder</button></div>
       <p class="ipucu">WhatsApp düğmesi dersleri, ödemeleri ve kalan borcu yazı olarak hazırlar; veliye gönder demeniz yeter. Telefon boşsa WhatsApp'ta kişiyi siz seçersiniz. Bu ay ya da geçen ay seçilirse önceki aylardan kalan borç "devir" olarak eklenir.</p></div>
@@ -1490,12 +1515,16 @@ function ozelOgrenciEkrani(ad){
   $("#pdfGonder").onclick=()=>{ const n=new Date(), v=$("#donem").value; let d=[null,null];
     if(v==="bu") d=[isoTarih(new Date(n.getFullYear(),n.getMonth(),1)),isoTarih(new Date(n.getFullYear(),n.getMonth()+1,0))];
     if(v==="gecen") d=[isoTarih(new Date(n.getFullYear(),n.getMonth()-1,1)),isoTarih(new Date(n.getFullYear(),n.getMonth(),0))];
+    if(v==="odenmemis") d=[dh.ilk||isoTarih(n),null];
     hesapOzetiPaylas(ad,d); };
+  $("#donemSec").onchange=e=>{ let n=e.target.value; if(n==="diger"){ n=prompt("Kaç gelişte bir ödeme alınsın? (1 geliş = 2 ders)",String(dh.N)); if(n===null) return ozelOgrenciEkrani(ad); }
+    n=parseInt(n,10); if(!(n>0)) return ozelOgrenciEkrani(ad); o.donem=o.donem||{}; o.donem[ad]=n; kaydet(); bildir(`Ödeme dönemi: ${n} geliş (${n*GELIS_DERS} ders)`); ozelOgrenciEkrani(ad); };
   $("#veliTel").onchange=e=>{ const t=e.target.value.trim(); if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); bildir("Veli telefonu kaydedildi."); };
   $("#waGonder").onclick=()=>{ const t=$("#veliTel").value.trim(); if(t!==(o.veliTel[ad]||"")){ if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); }
     const n=new Date(), v=$("#donem").value; let d=[null,null];
     if(v==="bu") d=[isoTarih(new Date(n.getFullYear(),n.getMonth(),1)),isoTarih(new Date(n.getFullYear(),n.getMonth()+1,0))];
     if(v==="gecen") d=[isoTarih(new Date(n.getFullYear(),n.getMonth()-1,1)),isoTarih(new Date(n.getFullYear(),n.getMonth(),0))];
+    if(v==="odenmemis") d=[dh.ilk||isoTarih(n),null];
     whatsappGonder(o.veliTel[ad],hesapOzetiMetni(ad,d)); };
   const ogrSlotlari=iso=>{ const p=(S.programlar||{}).ozel; if(!p) return []; const g=gunNo(new Date(iso+"T12:00")); return p.saatler.map((_,j)=>j).filter(j=>(p.hucre[g+"|"+j]||"").trim()===ad).map(j=>iso+"|"+g+"|"+j); };
   $("#gEkle").onclick=()=>{ const t=$("#gTarih").value, du=$("#gDurum").value; if(!t) return bildir("Tarih seçin.");
@@ -2071,7 +2100,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 38</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 39</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
