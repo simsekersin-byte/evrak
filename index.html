@@ -1295,6 +1295,11 @@ function sonrakiDers(p){
 }
 const GELIS_DERS=2; // her geliş 2 ders
 function dersUcret(y){ return GELIS_DERS*(+y.ucret||+ozelVeri().ucret[y.ad]||0); }
+function dersSaati(key,o){ // yoklama anahtarından "17:00-18:00" ya da ekstra saat
+  const [t,g,j]=key.split("|"); if(g==="x") return ((o||ozelVeri()).ekstra[key]||{}).saat||"";
+  const p=prog("ozel"), s=p&&p.saatler[+j]; return s?(s.bas+(s.bit?"-"+s.bit:"")):""; }
+function ibanBicim(t){ const x=String(t||"").replace(/\s+/g,"").toUpperCase(); return x.replace(/(.{4})/g,"$1 ").trim(); }
+function ibanSatirlari(){ const o=ozelVeri(); if(!o.iban) return []; return [`IBAN: ${ibanBicim(o.iban)}`,`Hesap sahibi: ${o.ibanAd||(S.okul&&S.okul.ogretmen)||""}`]; }
 function ozelOgrenciler(){
   const p=prog("ozel"), o=ozelVeri(), set=new Set();
   if(p) Object.values(p.hucre).forEach(t=>t&&set.add(t.trim()));
@@ -1505,6 +1510,10 @@ function ozelOgrenciEkrani(ad){
     <div class="kart"><h2>📄 Veliye hesap özeti</h2>
       <label>Dönem</label><select id="donem"><option value="odenmemis">Ödenmemiş dersler (son ödemeden beri)</option><option value="bu">Bu ay</option><option value="gecen">Geçen ay</option><option value="tum">Tüm zamanlar</option><option value="aralik">Tarih aralığı seç…</option></select>
       <div style="display:flex;gap:8px"><div style="flex:1"><label>Başlangıç</label><input id="dBas" type="date"></div><div style="flex:1"><label>Bitiş</label><input id="dBit" type="date"></div></div>
+      <details ${o.iban?"":"open"}><summary>Ödeme bilgileri (IBAN)${o.iban?" · "+esc(ibanBicim(o.iban)).slice(0,9)+"…":""}</summary>
+        <label>IBAN</label><input id="iban" type="text" autocapitalize="characters" placeholder="TR00 0000 0000 0000 0000 0000 00" value="${esc(ibanBicim(o.iban||""))}">
+        <label>Hesap sahibi (ad soyad)</label><input id="ibanAd" type="text" value="${esc(o.ibanAd||(S.okul&&S.okul.ogretmen)||"")}">
+        <p class="ipucu">Bir kez yazmanız yeter; tüm öğrencilerin veli özetine (WhatsApp ve PDF) eklenir.</p></details>
       <label>Veli telefonu (WhatsApp)</label><input id="veliTel" type="tel" inputmode="tel" placeholder="05xx xxx xx xx" value="${esc(o.veliTel[ad]||"")}">
       <div class="butonlar"><button class="btn" id="waGonder">💬 WhatsApp ile veliye gönder</button><button class="btn ikincil" id="pdfGonder">📤 PDF oluştur ve gönder</button></div>
       <p class="ipucu">WhatsApp düğmesi dersleri, ödemeleri ve kalan borcu yazı olarak hazırlar; veliye gönder demeniz yeter. Telefon boşsa WhatsApp'ta kişiyi siz seçersiniz. Tarihleri elle de değiştirebilirsiniz. Başlangıçtan önce kalan borç "devir" olarak eklenir.</p></div>
@@ -1527,6 +1536,8 @@ function ozelOgrenciEkrani(ad){
   $("#pdfGonder").onclick=()=>hesapOzetiPaylas(ad,secilenDonem());
   $("#donemSec").onchange=e=>{ let n=e.target.value; if(n==="diger"){ n=prompt("Kaç gelişte bir ödeme alınsın? (1 geliş = 2 ders)",String(dh.N)); if(n===null) return ozelOgrenciEkrani(ad); }
     n=parseInt(n,10); if(!(n>0)) return ozelOgrenciEkrani(ad); o.donem=o.donem||{}; o.donem[ad]=n; kaydet(); bildir(`Ödeme dönemi: ${n} geliş (${n*GELIS_DERS} ders)`); ozelOgrenciEkrani(ad); };
+  $("#iban").onchange=e=>{ const v=e.target.value.replace(/\s+/g,"").toUpperCase(); if(v&&!/^TR\d{24}$/.test(v)) bildir("IBAN TR ile başlayıp 26 karakter olmalı; yine de kaydedildi."); if(v) o.iban=v; else delete o.iban; e.target.value=ibanBicim(v); kaydet(); if(v) bildir("IBAN kaydedildi."); };
+  $("#ibanAd").onchange=e=>{ const v=e.target.value.trim(); if(v) o.ibanAd=v; else delete o.ibanAd; kaydet(); bildir("Hesap sahibi kaydedildi."); };
   $("#veliTel").onchange=e=>{ const t=e.target.value.trim(); if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); bildir("Veli telefonu kaydedildi."); };
   $("#waGonder").onclick=()=>{ const t=$("#veliTel").value.trim(); if(t!==(o.veliTel[ad]||"")){ if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); }
     whatsappGonder(o.veliTel[ad],hesapOzetiMetni(ad,secilenDonem())); };
@@ -1636,33 +1647,29 @@ async function hesapOzetiPdf(ad,donem){
   const o=ozelVeri(), W=1240, H=1754, M=90;
   const [bas,bit]=donem; // "YYYY-MM-DD" ya da null
   const ici=t=>(!bas||t>=bas)&&(!bit||t<=bit);
-  const tum=[...Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad&&y.durum==="geldi").map(([k,y])=>({t:k.split("|")[0],ac:"Ders (2 saat)",tutar:dersUcret(y)})),
-             ...o.odemeler.filter(x=>x.ad===ad).map(x=>({t:x.tarih,ac:"Ödeme"+(x.not?` (${x.not})`:""),tutar:-(+x.tutar||0)}))].sort((a,b)=>a.t.localeCompare(b.t));
-  const devir=tum.filter(x=>bas&&x.t<bas).reduce((s,x)=>s+x.tutar,0);
-  const satirlar=tum.filter(x=>ici(x.t));
-  const dersSay=satirlar.filter(x=>x.tutar>=0&&x.ac.startsWith("Ders")).length, ucretTop=satirlar.filter(x=>x.ac.startsWith("Ders")).reduce((s,x)=>s+x.tutar,0), odeTop=-satirlar.filter(x=>!x.ac.startsWith("Ders")).reduce((s,x)=>s+x.tutar,0);
-  const kalan=devir+ucretTop-odeTop;
+  const dersler=Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad&&y.durum==="geldi"&&ici(k.slice(0,10)))
+    .map(([k,y])=>({t:k.slice(0,10),saat:dersSaati(k,o),tutar:dersUcret(y)})).sort((a,b)=>(a.t+a.saat).localeCompare(b.t+b.saat));
+  const toplam=dersler.reduce((s,x)=>s+x.tutar,0);
   const sayfalar=[]; let c,g,y;
   const yeniSayfa=()=>{ c=document.createElement("canvas"); c.width=W; c.height=H; g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,W,H); g.fillStyle="#111"; y=M; sayfalar.push(c); };
   const yaz=(t,x,yy,{b,s=26,r,renk}={})=>{ g.font=`${b?"700 ":""}${s}px Roboto, "Segoe UI", Arial, sans-serif`; g.fillStyle=renk||"#111"; g.textAlign=r?"right":"left"; g.fillText(t,x,yy); g.textAlign="left"; };
   yeniSayfa();
   g.fillStyle="#1f5f8b"; g.fillRect(0,0,W,14);
-  yaz("ÖZEL DERS HESAP ÖZETİ",M,y+30,{b:true,s:40}); y+=80;
+  yaz("ÖZEL DERS ÖDEME ÖZETİ",M,y+30,{b:true,s:40}); y+=80;
   yaz(`Öğrenci: ${ad}`,M,y,{b:true,s:30}); y+=44;
   yaz(`Öğretmen: ${S.okul.ogretmen}${S.okul.brans?" ("+S.okul.brans+")":""}`,M,y,{s:26}); y+=40;
-  yaz(`Dönem: ${bas?trTarih(bas):"Başlangıç"} – ${bit?trTarih(bit):trTarih(isoTarih(new Date()))}`,M,y,{s:26}); y+=40;
-  y+=20;
-  const baslik=()=>{ g.fillStyle="#e8eef4"; g.fillRect(M,y-34,W-2*M,50); yaz("Tarih",M+16,y,{b:true}); yaz("Açıklama",M+260,y,{b:true}); yaz("Tutar",W-M-16,y,{b:true,r:true}); y+=56; };
+  yaz(`Dönem: ${bas?trTarih(bas):"Başlangıç"} – ${bit?trTarih(bit):trTarih(isoTarih(new Date()))}`,M,y,{s:26}); y+=60;
+  const baslik=()=>{ g.fillStyle="#e8eef4"; g.fillRect(M,y-34,W-2*M,50); yaz("#",M+16,y,{b:true}); yaz("Tarih",M+90,y,{b:true}); yaz("Gün",M+330,y,{b:true}); yaz("Saat",M+600,y,{b:true}); y+=56; };
   baslik();
-  const satirCiz=(t,ac,tutar,renk)=>{ if(y>H-260){ yeniSayfa(); baslik(); } yaz(t,M+16,y); yaz(ac,M+260,y); yaz(tutar,W-M-16,y,{r:true,renk}); g.strokeStyle="#ddd"; g.beginPath(); g.moveTo(M,y+16); g.lineTo(W-M,y+16); g.stroke(); y+=50; };
-  if(bas&&devir) satirCiz("","Önceki dönemden devir",tl(devir));
-  satirlar.forEach(x=>satirCiz(trTarih(x.t),x.ac,(x.tutar<0?"− ":"")+tl(Math.abs(x.tutar)),x.tutar<0?"#2c7a4b":null));
-  if(!satirlar.length) satirCiz("","Bu dönemde hareket yok","");
-  if(y>H-300){ yeniSayfa(); }
-  y+=20; g.fillStyle="#f6f8fa"; g.fillRect(M,y,W-2*M,200); y+=50;
-  yaz(`Geliş: ${dersSay} (${dersSay*GELIS_DERS} ders)`,M+24,y,{s:28}); yaz(`Ders ücretleri: ${tl(ucretTop)}`,W-M-24,y,{s:28,r:true}); y+=50;
-  yaz(`Ödenen: ${tl(odeTop)}`,W-M-24,y,{s:28,r:true}); y+=60;
-  yaz(kalan>0?"Kalan borç:":kalan<0?"Avans (fazla ödeme):":"Hesap kapalı",M+24,y,{b:true,s:34}); yaz(kalan?tl(Math.abs(kalan)):"",W-M-24,y,{b:true,s:34,r:true,renk:kalan>0?"#b4541a":"#2c7a4b"});
+  dersler.forEach((x,i)=>{ if(y>H-360){ yeniSayfa(); baslik(); }
+    yaz(String(i+1),M+16,y); yaz(trTarih(x.t),M+90,y); yaz(GUN_UZUN[gunNo(new Date(x.t+"T12:00"))],M+330,y); yaz(x.saat||"—",M+600,y);
+    g.strokeStyle="#ddd"; g.beginPath(); g.moveTo(M,y+16); g.lineTo(W-M,y+16); g.stroke(); y+=50; });
+  if(!dersler.length){ yaz("Bu dönemde ders yok",M+16,y); y+=50; }
+  const ib=ibanSatirlari(); if(y>H-(ib.length?340:220)) yeniSayfa();
+  y+=20; g.fillStyle="#f6f8fa"; g.fillRect(M,y,W-2*M,110); y+=50;
+  yaz(`${dersler.length} geliş (${dersler.length*GELIS_DERS} ders)`,M+24,y,{s:28}); y+=40;
+  yaz("Toplam ücret:",M+24,y,{b:true,s:34}); yaz(tl(toplam),W-M-24,y,{b:true,s:34,r:true,renk:"#b4541a"}); y+=70;
+  if(ib.length){ yaz("Ödeme bilgileri",M,y,{b:true,s:28}); y+=44; ib.forEach(t=>{ yaz(t,M,y,{s:28}); y+=42; }); }
   sayfalar.forEach((s,i)=>{ const gg=s.getContext("2d"); gg.font=`20px Roboto, Arial, sans-serif`; gg.fillStyle="#888"; gg.fillText(`Düzenlenme: ${trTarih(isoTarih(new Date()))}${sayfalar.length>1?`   ·   Sayfa ${i+1}/${sayfalar.length}`:""}`,M,H-60); });
   const veri=await Promise.all(sayfalar.map(s=>new Promise(r=>s.toBlob(async b=>r({veri:new Uint8Array(await b.arrayBuffer()),w:W,h:H}),"image/jpeg",0.9))));
   return jpegPdf(veri);
@@ -1716,16 +1723,17 @@ async function kursDokumPaylas(ym){
 /* Veliye WhatsApp mesajı: hesap özeti yazı olarak (wa.me bağlantısı) */
 function hesapOzetiMetni(ad,donem){
   const o=ozelVeri(), [bas,bit]=donem, ici=t=>(!bas||t>=bas)&&(!bit||t<=bit);
-  const ders=Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad&&y.durum==="geldi").map(([k,y])=>({t:k.split("|")[0],tutar:dersUcret(y)}));
+  const ders=Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad&&y.durum==="geldi").map(([k,y])=>({t:k.split("|")[0],saat:dersSaati(k,o),tutar:dersUcret(y)}));
   const ode=o.odemeler.filter(x=>x.ad===ad).map(x=>({t:x.tarih,tutar:+x.tutar||0,not:x.not||""}));
   const devir=bas?ders.filter(x=>x.t<bas).reduce((s,x)=>s+x.tutar,0)-ode.filter(x=>x.t<bas).reduce((s,x)=>s+x.tutar,0):0;
   const dd=ders.filter(x=>ici(x.t)).sort((a,b)=>a.t.localeCompare(b.t)), oo=ode.filter(x=>ici(x.t)).sort((a,b)=>a.t.localeCompare(b.t));
   const ucret=dd.reduce((s,x)=>s+x.tutar,0), odenen=oo.reduce((s,x)=>s+x.tutar,0), kalan=devir+ucret-odenen;
   const sat=["Sayın Veli,","",`*${ad} – Özel ders hesap özeti*`,`Dönem: ${bas?trTarih(bas):"Başlangıç"} – ${bit?trTarih(bit):trTarih(isoTarih(new Date()))}`,""];
   if(bas&&devir) sat.push(`Önceki dönemden ${devir>0?"devreden borç":"devreden avans"}: ${tl(Math.abs(devir))}`,"");
-  sat.push(`*Dersler* (${dd.length} geliş, ${dd.length*GELIS_DERS} ders)`); dd.forEach(x=>sat.push(`• ${trTarih(x.t)} – ${tl(x.tutar)}`)); if(!dd.length) sat.push("• Bu dönemde ders yok");
+  sat.push(`*Dersler* (${dd.length} geliş, ${dd.length*GELIS_DERS} ders)`); dd.forEach(x=>sat.push(`• ${trTarih(x.t)} ${GUN_UZUN[gunNo(new Date(x.t+"T12:00"))]}${x.saat?" "+x.saat:""} – ${tl(x.tutar)}`)); if(!dd.length) sat.push("• Bu dönemde ders yok");
   sat.push("",`*Ödemeler*`); oo.forEach(x=>sat.push(`• ${trTarih(x.t)} – ${tl(x.tutar)}${x.not?" ("+x.not+")":""}`)); if(!oo.length) sat.push("• Bu dönemde ödeme yok");
   sat.push("",`Ders ücretleri: ${tl(ucret)}`,`Ödenen: ${tl(odenen)}`,kalan>0?`*Kalan borç: ${tl(kalan)}*`:kalan<0?`*Avans (fazla ödeme): ${tl(-kalan)}*`:"*Hesap kapalı, borç yok.* Teşekkür ederim.");
+  const ib=ibanSatirlari(); if(ib.length&&kalan>0) sat.push("","*Ödeme bilgileri*",...ib);
   if(S.okul&&S.okul.ogretmen) sat.push("",S.okul.ogretmen);
   return sat.join("\n");
 }
@@ -1753,6 +1761,7 @@ function paketAc(){
       const eski=S.rehber||{}; S.rehber={...j.rehber,uyg:eski.uyg||{},isDurum:eski.isDurum||{}}; kaydet(); bildir("Rehberlik planı yüklendi."); rehberEkrani(); return true; }
     if(j.matProje&&!j.programlar){ const ss=Object.keys(j.matProje); if(!confirm(`Matematik proje öğrencileri yüklensin mi?\n${ss.map(x=>`${x}: ${j.matProje[x].length} öğrenci`).join("\n")}\n(Aynı sınıfın eski listesinin yerine geçer, seçimler korunur.)`)) return true;
       const mp=matProje(); ss.forEach(x=>mp.ogr[x]=j.matProje[x]); kaydet(); bildir("Öğrenciler yüklendi."); projeOrnekEkrani(ss[0]); return true; }
+    if(j.iban&&!j.programlar){ const o=ozelVeri(); o.iban=String(j.iban).replace(/\s+/g,"").toUpperCase(); if(j.ibanAd) o.ibanAd=j.ibanAd; kaydet(); bildir("IBAN kaydedildi."); programEkrani("ozel",{sekme:"odeme"}); return true; }
     if(j.gizle&&!j.programlar){ if(!confirm(`Şu öğrenciler ödeme listesinden çıkarılsın mı?\n${j.gizle.join(", ")}\n(Programda ve yoklamada kalırlar.)`)) return true;
       const o=ozelVeri(); j.gizle.forEach(a=>o.gizli[a]=true); kaydet(); bildir("Ödeme listesi güncellendi."); anaSayfa(); return true; }
     if(j.geldi&&!j.ders&&!j.programlar){ const o=ozelVeri(), gl=j.geldi.map(x=>({ad:kanonAd(x.ad,o),tarih:x.tarih}));
@@ -2104,7 +2113,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 40</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 41</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
