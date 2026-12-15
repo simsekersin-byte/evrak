@@ -1503,29 +1503,33 @@ function ozelOgrenciEkrani(ad){
         <p class="ipucu">Bu tarihten dünü de kapsayacak şekilde, programdaki ${esc(ad)} derslerinin işaretlenmemiş olanları "Geldi" yapılır. Sonra gelmediği günleri tek tek düzeltebilirsiniz.</p>
         <button class="btn ikincil" id="tDoldur">Toplu doldur</button></details></div>
     <div class="kart"><h2>📄 Veliye hesap özeti</h2>
-      <label>Dönem</label><select id="donem"><option value="odenmemis">Ödenmemiş dersler (son ödemeden beri)</option><option value="bu">Bu ay</option><option value="gecen">Geçen ay</option><option value="tum">Tüm zamanlar</option></select>
+      <label>Dönem</label><select id="donem"><option value="odenmemis">Ödenmemiş dersler (son ödemeden beri)</option><option value="bu">Bu ay</option><option value="gecen">Geçen ay</option><option value="tum">Tüm zamanlar</option><option value="aralik">Tarih aralığı seç…</option></select>
+      <div style="display:flex;gap:8px"><div style="flex:1"><label>Başlangıç</label><input id="dBas" type="date"></div><div style="flex:1"><label>Bitiş</label><input id="dBit" type="date"></div></div>
       <label>Veli telefonu (WhatsApp)</label><input id="veliTel" type="tel" inputmode="tel" placeholder="05xx xxx xx xx" value="${esc(o.veliTel[ad]||"")}">
       <div class="butonlar"><button class="btn" id="waGonder">💬 WhatsApp ile veliye gönder</button><button class="btn ikincil" id="pdfGonder">📤 PDF oluştur ve gönder</button></div>
-      <p class="ipucu">WhatsApp düğmesi dersleri, ödemeleri ve kalan borcu yazı olarak hazırlar; veliye gönder demeniz yeter. Telefon boşsa WhatsApp'ta kişiyi siz seçersiniz. Bu ay ya da geçen ay seçilirse önceki aylardan kalan borç "devir" olarak eklenir.</p></div>
+      <p class="ipucu">WhatsApp düğmesi dersleri, ödemeleri ve kalan borcu yazı olarak hazırlar; veliye gönder demeniz yeter. Telefon boşsa WhatsApp'ta kişiyi siz seçersiniz. Tarihleri elle de değiştirebilirsiniz. Başlangıçtan önce kalan borç "devir" olarak eklenir.</p></div>
     <div class="kart"><h2>Hareketler</h2>${hareket.map(x=>x.tur==="ders"
       ?`<div class="hareket"><span>${trTarih(x.tarih)} · ders ${x.y.durum==="geldi"?"✓":x.y.durum==="gelmedi"?"✗ gelmedi":"iptal"}</span><b>${x.y.durum==="geldi"?"+"+tl(dersUcret(x.y)):"—"} <button class="yk" data-dsil="${esc(x.key)}">Sil</button></b></div>`
       :`<div class="hareket odeme"><span>${trTarih(x.tarih)} · ödeme${x.x.not?" ("+esc(x.x.not)+")":""}</span><b>−${tl(x.x.tutar)} <button class="yk" data-sil="${x.x.i}">Sil</button></b></div>`).join("")||"<p>Henüz hareket yok.</p>"}</div>
     <div class="butonlar"><button class="btn ikincil" id="ogrGizle">${o.gizli[ad]?"Ödeme listesine geri al":"Ödeme listesinden çıkar"}</button></div>
     <details><summary>Öğrenciyi kaldır</summary><p class="ipucu">Ücret bilgisi silinir; geçmiş dersler ve ödemeler kalır.</p><button class="btn tehlike" id="ogrSil">Kaldır</button></details>`,{geri:()=>programEkrani("ozel",{sekme:"odeme"})});
-  $("#pdfGonder").onclick=()=>{ const n=new Date(), v=$("#donem").value; let d=[null,null];
-    if(v==="bu") d=[isoTarih(new Date(n.getFullYear(),n.getMonth(),1)),isoTarih(new Date(n.getFullYear(),n.getMonth()+1,0))];
-    if(v==="gecen") d=[isoTarih(new Date(n.getFullYear(),n.getMonth()-1,1)),isoTarih(new Date(n.getFullYear(),n.getMonth(),0))];
-    if(v==="odenmemis") d=[dh.ilk||isoTarih(n),null];
-    hesapOzetiPaylas(ad,d); };
+  const hazirDonem=v=>{ const n=new Date(), bugun=isoTarih(n);
+    if(v==="bu") return [isoTarih(new Date(n.getFullYear(),n.getMonth(),1)),isoTarih(new Date(n.getFullYear(),n.getMonth()+1,0))];
+    if(v==="gecen") return [isoTarih(new Date(n.getFullYear(),n.getMonth()-1,1)),isoTarih(new Date(n.getFullYear(),n.getMonth(),0))];
+    if(v==="odenmemis") return [dh.ilk||bugun,bugun];
+    if(v==="tum"){ const t=[...Object.entries(o.yoklama).filter(([k,y])=>y.ad===ad).map(([k])=>k.slice(0,10)),...o.odemeler.filter(x=>x.ad===ad).map(x=>x.tarih)].sort(); return [t[0]||null,bugun]; }
+    return null; };
+  const tarihDoldur=()=>{ const d=hazirDonem($("#donem").value); if(!d) return; $("#dBas").value=d[0]||""; $("#dBit").value=d[1]||""; };
+  tarihDoldur(); $("#donem").onchange=tarihDoldur;
+  ["#dBas","#dBit"].forEach(i=>$(i).onchange=()=>{ $("#donem").value="aralik"; });
+  const secilenDonem=()=>{ const v=$("#donem").value; if(v==="tum") return [null,null];
+    let b=$("#dBas").value||null, e=$("#dBit").value||null; if(b&&e&&b>e){ [b,e]=[e,b]; $("#dBas").value=b; $("#dBit").value=e; } return [b,e]; };
+  $("#pdfGonder").onclick=()=>hesapOzetiPaylas(ad,secilenDonem());
   $("#donemSec").onchange=e=>{ let n=e.target.value; if(n==="diger"){ n=prompt("Kaç gelişte bir ödeme alınsın? (1 geliş = 2 ders)",String(dh.N)); if(n===null) return ozelOgrenciEkrani(ad); }
     n=parseInt(n,10); if(!(n>0)) return ozelOgrenciEkrani(ad); o.donem=o.donem||{}; o.donem[ad]=n; kaydet(); bildir(`Ödeme dönemi: ${n} geliş (${n*GELIS_DERS} ders)`); ozelOgrenciEkrani(ad); };
   $("#veliTel").onchange=e=>{ const t=e.target.value.trim(); if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); bildir("Veli telefonu kaydedildi."); };
   $("#waGonder").onclick=()=>{ const t=$("#veliTel").value.trim(); if(t!==(o.veliTel[ad]||"")){ if(t) o.veliTel[ad]=t; else delete o.veliTel[ad]; kaydet(); }
-    const n=new Date(), v=$("#donem").value; let d=[null,null];
-    if(v==="bu") d=[isoTarih(new Date(n.getFullYear(),n.getMonth(),1)),isoTarih(new Date(n.getFullYear(),n.getMonth()+1,0))];
-    if(v==="gecen") d=[isoTarih(new Date(n.getFullYear(),n.getMonth()-1,1)),isoTarih(new Date(n.getFullYear(),n.getMonth(),0))];
-    if(v==="odenmemis") d=[dh.ilk||isoTarih(n),null];
-    whatsappGonder(o.veliTel[ad],hesapOzetiMetni(ad,d)); };
+    whatsappGonder(o.veliTel[ad],hesapOzetiMetni(ad,secilenDonem())); };
   const ogrSlotlari=iso=>{ const p=(S.programlar||{}).ozel; if(!p) return []; const g=gunNo(new Date(iso+"T12:00")); return p.saatler.map((_,j)=>j).filter(j=>(p.hucre[g+"|"+j]||"").trim()===ad).map(j=>iso+"|"+g+"|"+j); };
   $("#gEkle").onclick=()=>{ const t=$("#gTarih").value, du=$("#gDurum").value; if(!t) return bildir("Tarih seçin.");
     const bos=ogrSlotlari(t).find(key=>!o.yoklama[key]); let key=bos;
@@ -2100,7 +2104,7 @@ function anaSayfa(){
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 39</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 40</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
