@@ -93,6 +93,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--ana2);margin-top:10px
 .soluk{color:var(--soluk);font-weight:400}
 .tarih-git{display:block;margin:4px auto 0;padding:4px 6px;font-size:13px;max-width:160px}
 .rehber-giris{background:linear-gradient(135deg,#2c6e4f,#3a8a64)!important}
+.kimya-giris{background:linear-gradient(135deg,#6a3f8f,#8a5bb0)!important}
 .is-satir{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--cizgi);font-size:14px;font-weight:400}
 .is-satir input{width:22px;height:22px;flex:none;margin-top:2px}
 .hafta-liste{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--cizgi);padding:8px 2px;font:inherit;color:inherit}
@@ -305,11 +306,12 @@ function docxGovde(bloklar){
     return "";
   }).join("");
 }
-function docxXml(bloklar,{yatay}={}){
-  ICERIK_GEN=yatay?16838-1134*2:9638;
+function docxXml(bloklar,{yatay,kenar}={}){
+  const kn=Object.assign({ust:1134,alt:1134,sol:1134,sag:1134},kenar||{});
+  ICERIK_GEN=(yatay?16838:11906)-kn.sol-kn.sag;
   const pg=yatay?`<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>`:`<w:pgSz w:w="11906" w:h="16838"/>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${docxGovde(bloklar)}<w:sectPr>${pg}<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${docxGovde(bloklar)}<w:sectPr>${pg}<w:pgMar w:top="${kn.ust}" w:right="${kn.sag}" w:bottom="${kn.alt}" w:left="${kn.sol}" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
 }
 const DOCX_SABIT={
 "[Content_Types].xml":`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -2093,6 +2095,285 @@ EVRAKLAR.disiplin={
 const EVRAK_SIRASI=["gunluk","proje","sok","zumre","veli","rehberlik","pdr","disiplin","oturma"];
 
 /* =========================================================
+   KİMYA GÜNLÜK PLANLARI (ayrı bölüm)
+   İçerik: MEB Kimya Dersi Öğretim Programı (TYMM) + 2026-2027 çerçeve yıllık planı → kimya.json
+   Okul / öğretmen / müdür adları koda yazılmaz; telefonda "Kimya bilgileri"nden girilir (S.kimya).
+   ========================================================= */
+let KIMYA=null;
+async function kimyaYukle(){
+  if(KIMYA) return KIMYA;
+  const r=await fetch("kimya.json"); if(!r.ok) throw new Error("kimya.json "+r.status);
+  KIMYA=await r.json(); return KIMYA;
+}
+function kimyaAyar(){
+  S.kimya=S.kimya||{}; const k=S.kimya;
+  k.subeler=k.subeler||{}; k.hafta=k.hafta||{}; k.yil=k.yil||"2026-2027"; k.sinif=k.sinif||"9";
+  return k;
+}
+function adResmi(s){ // "ipek semra şimşek" → "İpek Semra ŞİMŞEK"
+  const w=String(s||"").trim().split(/\s+/).filter(Boolean); if(!w.length) return "";
+  return w.map((x,i)=>i===w.length-1?BUYUK(x):adBas(x)).join(" ");
+}
+function kimyaKurumAdi(k){ return adBas(k.okul||"").replace(/\bVe\b/g,"ve"); }
+function kimyaHaftalar(sinif){ return KIMYA.siniflar[sinif].haftalar.filter(h=>h.parcalar.some(p=>p.tur!=="sosyal")); }
+function kimyaBuHafta(sinif){
+  const hs=kimyaHaftalar(sinif), b=bugun();
+  let i=hs.findIndex(h=>b<=h.bit); // bu hafta ya da sıradaki ilk ders haftası (tatilde sonraki hafta)
+  if(i<0) i=hs.length-1; return i;
+}
+function kimyaBol(dizi,n){ // diziyi n ardışık parçaya böl
+  const out=[]; let i=0; for(let k=0;k<n;k++){ const son=Math.round(dizi.length*(k+1)/n); out.push(dizi.slice(i,son)); i=son; } return out;
+}
+function kimyaHarf(sb){ return sb.map(x=>(x.match(/^([a-zçğ])[).]/)||[])[1]).filter(Boolean); }
+function kimyaKonu(p){ return p?(p.tur==="otp"?"okul temelli planlama çalışmaları":(p.konu||"")):""; }
+function kimyaOnceki(hs,i){ for(let j=i-1;j>=0;j--){ const p=[...hs[j].parcalar].reverse().find(x=>x.tur==="ders"); if(p) return p; } return null; }
+function kimyaSonraki(hs,i){ for(let j=i+1;j<hs.length;j++){ const p=hs[j].parcalar.find(x=>x.tur==="ders"); if(p) return p; } return null; }
+function kimyaKodBirlestir(liste){ const set=[]; liste.filter(Boolean).forEach(s=>String(s).split(/,\s*(?=(?:SDB|D|OB|E|KB)\d)/).forEach(x=>{ x=x.trim(); const kod=(x.match(/^[A-Z]+\d+(?:\.\d+)?/)||[x])[0]; if(x&&!set.some(y=>y.startsWith(kod+".")||y===x)) set.push(x); })); return set.join(", "); }
+function kimyaKonuYazi(dersler){ const g=[]; dersler.forEach(p=>{ let x=g.find(y=>y.b===(p.bolum||"")); if(!x){ x={b:p.bolum||"",k:[]}; g.push(x);} if(p.konu&&!x.k.includes(p.konu)) x.k.push(p.konu); }); return g.map(x=>(x.b?x.b+": ":"")+x.k.join("; ")).join(" / "); }
+
+/* Ders akışı: her ders saati için Giriş / Gelişme / Sonuç */
+function kimyaAkis(sinif,hs,i){
+  const d=KIMYA.siniflar[sinif], eski=d.model==="eski", h=hs[i];
+  const dersler=h.parcalar.filter(p=>p.tur==="ders");
+  const saatler=[]; dersler.forEach(p=>{ const n=p.saat; const u=kimyaBol(p.uyg||[],n), s=kimyaBol(eski?(p.aciklama||[]):(p.sb||[]),n); for(let k=0;k<n;k++) saatler.push({p,k,n,uyg:u[k],sb:s[k]}); });
+  const onceki=kimyaOnceki(hs,i), sonraki=kimyaSonraki(hs,i), toplam=saatler.length;
+  const satirlar=[];
+  saatler.forEach((x,j)=>{
+    const p=x.p, t=eski?null:d.temalar[p.tema], ilkSaat=j===0, yeniParca=x.k===0, sonSaat=j===toplam-1;
+    let giris;
+    if(ilkSaat){
+      giris="Yoklama alınır, sınıf ortamı derse hazırlanır. ";
+      if(eski){
+        giris+=(p.uniteIlk?`Yeni üniteye (${p.unite}) geçilir; ünitenin kapsamı ve önemi kısaca tanıtılır. `:onceki?`Geçen hafta işlenen “${kimyaKonu(onceki)}” konusuna ilişkin kısa sorularla ön bilgiler yoklanır. `:"")+(p.ciktiIlk?p.dikkat+" ":"")+`${p.kod}. “${p.kazanim}” kazanımı öğrencilerle paylaşılır.`;
+      }else if(p.temaIlk){
+        giris+=`${t.no}. TEMA: ${t.ad} tanıtılır; temada geliştirilecek beceriler öğrencilerle paylaşılır. Ön değerlendirme: ${t.onDeg} Köprü kurma: ${t.kopru}`;
+      }else{
+        giris+=(onceki?`Geçen hafta işlenen “${kimyaKonu(onceki)}” konusuna ilişkin iki-üç soru ile ön bilgiler yoklanır. `:"")+(p.ciktiIlk?`${p.kod} öğrenme çıktısı ve süreç bileşenleri öğrencilerle paylaşılır; konunun günlük hayattaki önemine dikkat çekilir.`:`${p.kod} öğrenme çıktısının bu haftaki süreç bileşenleri (${kimyaHarf(p.sb).join(", ")}) öğrencilere açıklanır.`);
+      }
+    }else if(yeniParca){
+      giris=eski?`${p.kod}. “${p.kazanim}” kazanımına geçilir. ${p.ciktiIlk?p.dikkat:""}`.trim()
+                :`Önceki ders kısaca özetlenir. ${p.ciktiIlk?`Yeni öğrenme çıktısına (${p.kod} ${p.cikti}) geçilir; süreç bileşenleri öğrencilerle paylaşılır.`:`${p.kod} öğrenme çıktısındaki çalışmalara devam edilir.`}`;
+    }else giris="Önceki derste yapılan çalışmalar soru-cevapla kısaca özetlenir; öğrencilerin soruları yanıtlanır ve dersin hedefi paylaşılır.";
+    const harf=eski?[]:kimyaHarf(x.sb);
+    let gel=(harf.length?`Süreç bileşeni ${harf.join(", ")}: `:"")+(x.uyg||[]).join(" ");
+    if((x.uyg||[]).length===1&&!eski) gel+=" Konuya ilişkin örnekler ve ders kitabındaki etkinlikler üzerinden bireysel ve grup çalışmaları yapılır; öğretmen süreç boyunca rehberlik ederek dönüt verir.";
+    if(!(x.uyg||[]).length){
+      gel+=eski?`${(x.sb||[]).map(s=>s.replace(/^[a-zçğ]\.\s*/,"")).join(" ")} Konu örnekler üzerinden işlenir; öğrenciler ders kitabındaki etkinlik ve soruları bireysel ve eşli olarak çözer, öğretmen dönüt verir.`.trim()
+               :`${(x.sb||[]).map(s=>s.replace(/^[a-zçğ]\)\s*/,"")).join(" ")} Bu süreç bileşenine yönelik örnekler ve ders kitabındaki etkinlikler üzerinden çalışılır; öğrenciler bireysel ve grup hâlinde uygulama yapar, öğretmen süreç boyunca rehberlik eder ve dönüt verir.`.trim();
+    }
+    const sonuc=sonSaat
+      ?`Haftanın öğrenmeleri öğrencilerle birlikte özetlenir. Öğrencilerden çıkış kartına bu hafta öğrendikleri en önemli bilgiyi ve aklında kalan bir soruyu yazmaları istenir; kartlar bir sonraki dersin planlanmasında kullanılır.${sonraki?(kimyaKonu(sonraki)===kimyaKonu(dersler[dersler.length-1])?` Gelecek hafta “${kimyaKonu(sonraki)}” konusuna devam edileceği belirtilir.`:` Gelecek hafta işlenecek “${kimyaKonu(sonraki)}” konusu duyurulur.`):""}`
+      :"Dersin ana fikirleri soru-cevapla özetlenir; öğrencilerin katılımına ilişkin kısa dönütler verilir.";
+    const ilk=j===0;
+    satirlar.push([{text:`${j+1}. Ders`,bold:true,hiza:"center"},"Giriş",ilk?"10 dk":"5 dk",giris]);
+    satirlar.push(["","Gelişme",ilk?"25 dk":"30 dk",gel]);
+    satirlar.push(["","Sonuç","5 dk",sonuc]);
+  });
+  return satirlar;
+}
+
+function kimyaUstBilgi(k,sinif,h){
+  const ilce=String(k.ilce||"").trim(), il=String(k.il||"").trim();
+  const ust=ilce?BUYUK(ilce)+" KAYMAKAMLIĞI":(il?BUYUK(il)+" VALİLİĞİ":"");
+  return [
+    ...B.baslik("T.C.",ust,(kimyaKurumAdi(k)||"................ Lisesi")+" Müdürlüğü"),
+    B.bosluk(),
+    ...B.baslik(BUYUK(`${k.yil} eğitim-öğretim yılı`),`KİMYA DERSİ ${sinif}. SINIF GÜNLÜK DERS PLANI`),
+    B.p(`${h.hafta}. Hafta (${h.tarih})`,{hiza:"center"}),
+  ];
+}
+const kimyaT=(rows)=>B.tablo(rows.filter(r=>r&&r[1]&&String(r[1]).trim()).map(([a,c])=>[{text:a,bold:true},c]),{genislik:[27,73],boyut:22});
+function kimyaImza(k,h){
+  return B.imza([
+    {ust:" ",alt:" ",ad:adResmi(k.ogretmen)||"................",unvan:"Kimya Öğretmeni"},
+    {ust:"UYGUNDUR",alt:trTarih(h.bas),ad:adResmi(k.mudur)||"................",unvan:"Okul Müdürü"}
+  ],2);
+}
+function kimyaSubeYazi(k,sinif){ const s=String(k.subeler[sinif]||"").trim(); return s?`${sinif}. Sınıf (${s})`:`${sinif}. Sınıf`; }
+
+function kimyaHaftaBloklari(sinif,i){
+  const k=kimyaAyar(), d=KIMYA.siniflar[sinif], hs=kimyaHaftalar(sinif), h=hs[i], eski=d.model==="eski";
+  const dersler=h.parcalar.filter(p=>p.tur==="ders"), otp=h.parcalar.some(p=>p.tur==="otp");
+  const saat=dersler.reduce((a,p)=>a+p.saat,0)+(otp&&!dersler.length?2:0)+(otp&&dersler.length?2:0);
+  const out=[...kimyaUstBilgi(k,sinif,h)];
+  const p0=dersler[0];
+  /* OKUL TEMELLİ PLANLAMA haftası */
+  if(!p0){
+    out.push(B.h("BÖLÜM I: GENEL BİLGİLER"),kimyaT([
+      ["Ders","Kimya"],["Sınıf / Şube",kimyaSubeYazi(k,sinif)],["Hafta / Tarih",`${h.hafta}. Hafta: ${h.tarih}`],["Süre",`${saat} ders saati (${saat} × 40 dakika)`],
+      ["Çalışma","Okul Temelli Planlama"]]),
+      B.h("BÖLÜM II: AMAÇ VE KAPSAM"),B.p(KIMYA.sozluk.otp,{girinti:true}),
+      B.h("BÖLÜM III: ÖĞRENME-ÖĞRETME SÜRECİ"),
+      B.tablo([["Ders","Aşama","Süre","Etkinlikler"],
+        ...Array.from({length:saat},(_,j)=>[{text:`${j+1}. Ders`,bold:true,hiza:"center"},j%2?"Uygulama":"Pekiştirme","40 dk",
+          j%2?"Öğrencilerin performans görevi/proje ürünleri sunulur; ürünler dereceli puanlama anahtarı, akran ve öz değerlendirme formlarıyla değerlendirilir. Okul dışı öğrenme ya da araştırma-gözlem etkinliği planlanmışsa uygulanır."
+             :"Dönem içinde işlenen temalara ilişkin öğrenme eksiklikleri tanılayıcı sorularla belirlenir; eksik görülen konularda telafi ve pekiştirme çalışmaları (çalışma yaprağı, kavram haritası, soru çözümü) yapılır."])],
+        {genislik:[11,13,9,67],baslikSatiri:true,boyut:20}),
+      B.h("BÖLÜM IV: ÖLÇME VE DEĞERLENDİRME"),B.p("Ürün dosyası, performans görevi değerlendirmesi, akran ve öz değerlendirme formları, gözlem formu.",{girinti:true}),
+      B.h("BÖLÜM V: AÇIKLAMALAR"),B.p("Okul temelli planlama kapsamındaki çalışmaların içeriği ve süresi zümre öğretmenler kurulunda alınan kararlara göre düzenlenir.",{girinti:true}),
+      B.p(Array(2).fill(".".repeat(110)).join("\n"),{hiza:"left"}),B.bosluk(),kimyaImza(k,h));
+    return out;
+  }
+  const t=eski?null:d.temalar[p0.tema];
+  /* BÖLÜM I */
+  const gunler=[...new Set(dersler.map(p=>p.gun).filter(Boolean))].join("; ");
+  out.push(B.h("BÖLÜM I: GENEL BİLGİLER"),kimyaT([
+    ["Ders","Kimya"],["Sınıf / Şube",kimyaSubeYazi(k,sinif)],["Hafta / Tarih",`${h.hafta}. Hafta: ${h.tarih}`],
+    ["Süre",`${saat} ders saati (${saat} × 40 dakika)`+(otp?" (2 saati okul temelli planlama)":"")],
+    eski?["Ünite",p0.unite]:["Tema",`${t.no}. TEMA: ${t.ad} (${t.saat} ders saati)`],
+    eski?["Konu",[...new Set(dersler.map(p=>p.konu))].join("; ")]:["Bölüm / İçerik Çerçevesi",kimyaKonuYazi(dersler)],
+    ["Belirli Gün ve Haftalar",gunler]
+  ]));
+  /* BÖLÜM II */
+  if(eski){
+    out.push(B.h("BÖLÜM II: KAZANIMLAR VE AÇIKLAMALAR"));
+    out.push(kimyaT([
+      ...dersler.map(p=>["Kazanım",`${p.kod}. ${p.kazanim}`]),
+      ...dersler.filter(p=>(p.aciklama||[]).length).map(p=>["Kazanım Açıklamaları",p.aciklama.join("\n")]),
+      ["Anahtar Kavramlar",[...new Set(dersler.map(p=>p.kavram))].join(", ")],
+      ["Disiplinler Arası İlişkiler","Fizik, Biyoloji, Matematik"],
+      ["Değerler","Sorumluluk, çalışkanlık, duyarlılık (çevre ve sağlık), bilimsel düşünce"]
+    ]));
+  }else{
+    out.push(B.h("BÖLÜM II: ÖĞRENME ÇIKTILARI VE BİLEŞENLER"));
+    out.push(kimyaT([
+      ...dersler.map(p=>["Öğrenme Çıktısı",`${p.kod}. ${p.cikti}`]),
+      ...dersler.map(p=>[dersler.length>1?`Süreç Bileşenleri (${p.kod})`:"Süreç Bileşenleri",(p.sb||[]).join("\n")]),
+      ["Alan Becerileri",t.alan&&t.alan!=="-"?t.alan:"Bu temada alan becerisi belirtilmemiştir."],
+      ["Kavramsal Beceriler",t.kavramsal],["Eğilimler",t.egilim],
+      ["Sosyal-Duygusal Öğrenme Becerileri",kimyaKodBirlestir(dersler.map(p=>p.sdb))||t.sdb],
+      ["Değerler",kimyaKodBirlestir(dersler.map(p=>p.deger))||t.deger],
+      ["Okuryazarlık Becerileri",kimyaKodBirlestir(dersler.map(p=>p.ob))||t.ob],
+      ["Disiplinler Arası İlişkiler",t.disiplin],["Beceriler Arası İlişkiler",t.becarasi],
+      ["Anahtar Kavramlar",t.kavram]
+    ]));
+  }
+  /* BÖLÜM III */
+  const yontem=[...new Set(dersler.flatMap(p=>p.yontem||[]))].join(", ");
+  const arac=[...new Set(dersler.flatMap(p=>String(p.arac||"").split(/,\s*/)).filter(Boolean))].join(", ");
+  const deney=dersler.some(p=>p.deney);
+  out.push(B.h("BÖLÜM III: ÖĞRENME-ÖĞRETME SÜRECİ"),kimyaT([
+    ["Yöntem ve Teknikler",yontem],["Araç-Gereç ve Kaynaklar",arac],
+    deney?["Güvenlik Önlemleri",KIMYA.sozluk.guvenlik]:null,
+    (!eski&&p0.temaIlk)?["Temel Kabuller",t.kabul]:null,
+  ]));
+  out.push(B.p("Ders Akışı",{bold:true,hiza:"left"}));
+  out.push(B.tablo([["Ders","Aşama","Süre","Öğrenme-Öğretme Etkinlikleri"],...kimyaAkis(sinif,hs,i)],{genislik:[10,12,9,69],baslikSatiri:true,boyut:20}));
+  /* BÖLÜM IV */
+  out.push(B.h("BÖLÜM IV: FARKLILAŞTIRMA"));
+  if(eski) out.push(kimyaT([
+    ["Zenginleştirme","Konuyu kavrayan öğrencilere kazanımla ilgili güncel bir araştırma ya da üst düzey düşünme gerektiren problem verilir; ulaştıkları sonuçları sınıfla paylaşmaları sağlanır."],
+    ["Destekleme","Öğrenme güçlüğü yaşayan öğrencilerle temel kavramlar somut örnekler, görseller ve modellerle yeniden ele alınır; adım adım çözümlü örnekler ve ek çalışma yaprakları kullanılır, olumlu dönütler verilir."]]));
+  else out.push(kimyaT([["Zenginleştirme",t.zeng],["Destekleme",t.dest]]));
+  /* BÖLÜM V */
+  const araclar=[...new Set(dersler.flatMap(p=>p.olcme||[]))];
+  const odev=araclar.includes("performans görevi")?"Temada verilen performans görevine ilişkin çalışmalar sürdürülür; ürünler öğrenci ürün dosyasında toplanır.":"Ders kitabındaki ilgili etkinlik ve değerlendirme sorularının çözülmesi; konuyla ilgili OGM Materyal ve EBA içeriklerinin incelenmesi.";
+  out.push(B.h("BÖLÜM V: ÖLÇME VE DEĞERLENDİRME"),kimyaT([
+    eski?["Ölçme ve Değerlendirme","Klasik ve tamamlayıcı ölçme araçları birlikte kullanılır; süreç değerlendirmesine yönelik gözlem ve öz değerlendirme yapılır. "+dersler.map(p=>"Örnek görev: "+p.olcmeOrnek).join(" ")]
+        :["Öğrenme Kanıtları",t.kanit],
+    ["Bu Haftanın Ölçme Araçları",(araclar.length?araclar.join(", ")+", ":"")+"gözlem formu, çıkış kartı"],
+    ["Ev Çalışması / Ödev",odev]
+  ]));
+  /* BÖLÜM VI */
+  out.push(B.h("BÖLÜM VI: AÇIKLAMALAR"),
+    B.p(otp?"Bu haftanın 2 ders saati zümre öğretmenler kurulu kararı doğrultusunda okul temelli planlama çalışmalarına ayrılmıştır. ":"Planın uygulanmasında sınıfın hazırbulunuşluk düzeyi ve zümre öğretmenler kurulu kararları dikkate alınır; gerekli görülen durumlarda etkinliklerin süreleri öğretmen tarafından düzenlenir.",{girinti:true}),
+    B.p("Dersin değerlendirilmesi / öğretmen yansıtmaları:",{bold:true,hiza:"left"}),
+    B.p(Array(2).fill(".".repeat(110)).join("\n"),{hiza:"left"}),
+    B.bosluk(),kimyaImza(k,h));
+  return out;
+}
+
+const KIMYA_KENAR={ust:851,alt:851,sol:1418,sag:851}; // Resmî Yazışma Yönetmeliği: üst-alt-sağ 1,5 cm, sol 2,5 cm
+function kimyaDosyaAdi(sinif,h){ return dosyaAdi(`Kimya_${sinif}_Sinif_${h?h.hafta+"_Hafta":"Tum_Yil"}_Gunluk_Plan`); }
+function kimyaTumYil(sinif){ const hs=kimyaHaftalar(sinif), out=[]; hs.forEach((h,i)=>{ if(i) out.push(B.sayfa()); out.push(...kimyaHaftaBloklari(sinif,i)); }); return out; }
+
+function kimyaOnizle(sinif,i){
+  const hs=kimyaHaftalar(sinif), tum=i==="tum", bloklar=tum?kimyaTumYil(sinif):kimyaHaftaBloklari(sinif,i), ad=kimyaDosyaAdi(sinif,tum?null:hs[i]);
+  ekran("Kimya Planı",`
+    <div class="kart yazdirma-yok"><p>${tum?`${sinif}. sınıfın ${hs.length} haftalık planı tek dosyada, her hafta ayrı sayfada.`:"Planı kontrol edin."} Word dosyasını telefonda Word, Google Dokümanlar veya WPS ile açıp düzenleyebilirsiniz.</p></div>
+    <div class="kagit-kap"><div class="kagit kimya-kagit" id="kagit">${htmlCiz(bloklar)}</div></div>
+    <div style="height:10px"></div>
+    <div class="alt"><button class="btn" id="word">📝 Word</button><button class="btn" id="pdf">📄 PDF</button><button class="btn ikincil" id="paylas">📤 Paylaş</button></div>
+  `,{geri:()=>kimyaEkrani(sinif)});
+  const blob=()=>docxBlob(bloklar,{kenar:KIMYA_KENAR});
+  $("#word").onclick=()=>indir(blob(),ad+".docx");
+  $("#pdf").onclick=()=>{ bildir("Yazdır ekranında 'PDF olarak kaydet'i seçin."); let st=document.getElementById("sayfaYonu"); if(!st){st=document.createElement("style");st.id="sayfaYonu";document.head.appendChild(st);} st.textContent="@media print{@page{size:A4 portrait;margin:15mm 15mm 15mm 25mm}}"; setTimeout(()=>window.print(),400); };
+  $("#paylas").onclick=async()=>{
+    const f=new File([blob()],ad+".docx",{type:blob().type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f],title:"Kimya günlük planı"}); }catch(e){} }
+    else { indir(f,ad+".docx"); bildir("Paylaşım desteklenmiyor, dosya indirildi."); }
+  };
+}
+
+function kimyaAyarEkrani(ilk){
+  const k=kimyaAyar(), alan=(id,ad,ph="")=>`<label>${ad}</label><input id="km_${id}" value="${esc(k[id]||"")}" placeholder="${esc(ph)}">`;
+  ekran("Kimya Bilgileri",`
+    ${ilk?`<div class="kart"><h2>Bir kez doldurun</h2><p>Bu bilgiler yalnızca kimya planlarına yazılır; uygulamanın diğer bölümlerini etkilemez.</p></div>`:""}
+    <div class="kart"><h2>Okul</h2>
+      ${alan("okul","Okul adı","Örn. Atatürk Anadolu Lisesi")}
+      <div class="satir"><div>${alan("il","İl")}</div><div>${alan("ilce","İlçe")}</div></div>
+      ${alan("yil","Eğitim-öğretim yılı")}
+      ${alan("mudur","Okul müdürü")}
+    </div>
+    <div class="kart"><h2>Ders öğretmeni</h2>
+      ${alan("ogretmen","Adı soyadı")}
+      <p class="ipucu">Belgelerde resmî yazım kuralına göre ad ilk harfi büyük, soyadı tamamen büyük yazılır.</p>
+      <label>Girilen şubeler <small>(boş bırakılabilir; ör. 9/A, 9/B)</small></label>
+      ${["9","10","11","12"].map(s=>`<div class="satir" style="align-items:center"><div style="flex:0 0 70px;font-weight:600">${s}. sınıf</div><div><input id="km_sube${s}" value="${esc(k.subeler[s]||"")}" placeholder="${s}/A, ${s}/B"></div></div>`).join("<div style='height:6px'></div>")}
+    </div>
+    <div style="height:10px"></div>
+    <div class="alt"><button class="btn tam" id="kmKaydet">Kaydet</button></div>
+  `,{geri:ilk?anaSayfa:()=>kimyaEkrani()});
+  $("#kmKaydet").onclick=()=>{
+    for(const id of ["okul","il","ilce","yil","mudur","ogretmen"]) k[id]=$("#km_"+id).value.trim();
+    for(const s of ["9","10","11","12"]) k.subeler[s]=$("#km_sube"+s).value.trim();
+    if(!k.okul||!k.ogretmen){ bildir("Okul adı ve öğretmen adı gerekli."); return; }
+    k.tamam=true; kaydet(); bildir("Kaydedildi"); kimyaEkrani();
+  };
+}
+
+async function kimyaEkrani(sinif){
+  const k=kimyaAyar();
+  if(!KIMYA){ ekran("Kimya Planları",`<div class="kart"><p>Kimya programı yükleniyor…</p></div>`,{geri:anaSayfa});
+    try{ await kimyaYukle(); }catch(e){ ekran("Kimya Planları",`<div class="kart"><h2>Yüklenemedi</h2><p>Kimya programı ilk açılışta internetten indirilir. İnternete bağlanıp tekrar deneyin.</p></div><button class="btn tam" id="tekrar">Tekrar dene</button>`,{geri:anaSayfa}); $("#tekrar").onclick=()=>kimyaEkrani(sinif); return; } }
+  if(!k.tamam) return kimyaAyarEkrani(true);
+  sinif=sinif||k.sinif||"9"; k.sinif=sinif;
+  const hs=kimyaHaftalar(sinif), buI=kimyaBuHafta(sinif);
+  let i=k.hafta[sinif]!=null&&k.hafta[sinif]<hs.length?k.hafta[sinif]:buI;
+  const h=hs[i], d=KIMYA.siniflar[sinif], eski=d.model==="eski";
+  const dersler=h.parcalar.filter(p=>p.tur==="ders"), otp=h.parcalar.some(p=>p.tur==="otp");
+  const blok=(e,m)=>m?`<div class="pbolum"><div class="petiket">${esc(e)}</div><div class="pmetin">${esc(m).replace(/\n/g,"<br>")}</div></div>`:"";
+  const ozet=dersler.map(p=>eski
+    ?blok("Ünite",p.unite)+blok("Konu",p.konu)+blok("Kazanım",`${p.kod}. ${p.kazanim}`)
+    :blok("Tema",(d.temalar[p.tema]||{}).no+". TEMA: "+p.tema)+blok("Konu",[p.bolum,p.konu].filter(Boolean).join(": "))+blok("Öğrenme çıktısı",`${p.kod}. ${p.cikti}`)+blok("Süreç bileşenleri",(p.sb||[]).join("\n"))).join("")
+    +(otp?blok("Okul temelli planlama","Zümre kararıyla belirlenen telafi, pekiştirme, proje ve okul dışı öğrenme çalışmaları"):"");
+  ekran("Kimya Planları",`
+    <div class="kart" style="margin-bottom:10px"><h2>🧪 ${esc(kimyaKurumAdi(k))}</h2><p>${esc(adResmi(k.ogretmen))} · Kimya · ${esc(k.yil)}</p></div>
+    <div class="sekmeler">${["9","10","11","12"].map(s=>`<button class="sekme ${s===sinif?"aktif":""}" data-ks="${s}">${s}. sınıf</button>`).join("")}</div>
+    <div class="hafta-nav">
+      <button class="nav-ok" id="onceki" ${i<=0?"disabled":""} aria-label="Önceki hafta">‹</button>
+      <div class="hafta-bilgi"><b>${h.hafta}. Hafta</b><span>${esc(h.tarih)}${i===buI?` · <em>bu hafta</em>`:""}</span></div>
+      <button class="nav-ok" id="sonraki" ${i>=hs.length-1?"disabled":""} aria-label="Sonraki hafta">›</button>
+    </div>
+    <div class="kart plan-kart">${ozet}</div>
+    <div class="butonlar">
+      <button class="btn" id="kmAc">🗓️ Bu haftanın günlük planı</button>
+      ${i===buI?"":`<button class="btn ikincil" id="kmBugun">Bu haftaya dön</button>`}
+    </div>
+    <div class="butonlar"><button class="btn ikincil" id="kmTum">📚 ${sinif}. sınıf tüm yıl (tek Word)</button><button class="btn ikincil" id="kmAyar">⚙️ Kimya bilgileri</button></div>
+    <p class="ipucu">Planlar MEB Kimya Dersi Öğretim Programı ${eski?"(12. sınıf: 2018 programı, kazanım temelli)":"(Türkiye Yüzyılı Maarif Modeli)"} ve 2026-2027 çerçeve yıllık planına göre hazırlanır.</p>
+  `,{geri:anaSayfa});
+  const git=n=>{ k.hafta[sinif]=n; kaydet(); kimyaEkrani(sinif); };
+  $("#onceki").onclick=()=>git(i-1); $("#sonraki").onclick=()=>git(i+1);
+  const bg=$("#kmBugun"); if(bg) bg.onclick=()=>{ delete k.hafta[sinif]; kaydet(); kimyaEkrani(sinif); };
+  $("#kmAc").onclick=()=>kimyaOnizle(sinif,i); $("#kmTum").onclick=()=>kimyaOnizle(sinif,"tum"); $("#kmAyar").onclick=()=>kimyaAyarEkrani(false);
+  document.querySelectorAll("[data-ks]").forEach(b=>b.onclick=()=>{ k.sinif=b.dataset.ks; kaydet(); kimyaEkrani(b.dataset.ks); });
+  let x0=null; const kk=$(".plan-kart");
+  kk.addEventListener("touchstart",e=>{x0=e.touches[0].clientX;},{passive:true});
+  kk.addEventListener("touchend",e=>{ if(x0==null) return; const dx=e.changedTouches[0].clientX-x0; x0=null; if(dx>70&&i>0) git(i-1); else if(dx<-70&&i<hs.length-1) git(i+1); });
+}
+
+/* =========================================================
    EKRANLAR
    ========================================================= */
 let geriFn=null, aktifEkran="";
@@ -2110,12 +2391,13 @@ function anaSayfa(){
     <div class="kart"><h2>${esc(o.okul||"Okulunuz")}</h2><p>${esc(o.ogretmen)} · ${esc(o.brans)} · ${esc(o.sube)} rehber öğretmeni · ${S.ogrenciler.length} öğrenci · ${esc(o.yil)}</p></div>
     <button class="evrak panel-giris" id="panelGit"><span class="sim">📖</span><b>Haftalık Plan</b><span>${sinifSecenek().map(x=>{const p=planGetir(x); if(!p) return `${esc(x)}: plan yüklenmedi`; const r=p.satirlar[buHafta(p)]; return `${esc(x)}: ${esc((satirDeger(p,r,"konu")||satirDeger(p,r,"tema")||r.h.find(Boolean)||"").split("\n")[0])}`;}).join("<br>")}</span></button>
     <button class="evrak panel-giris rehber-giris" id="rehberGit"><span class="sim">🧭</span><b>Rehberlik Planı</b><span>${(()=>{ const r=rehberVeri(); if(!r) return "plan yüklenmedi"; const w=r.satirlar[rehberBuHafta(r)]; return `${esc(w.hf)}. hafta: ${esc(w.kaz)}${r.uyg[w.hf]?" ✅":""}`; })()}</span></button>
+    <button class="evrak panel-giris kimya-giris" id="kimyaGit"><span class="sim">🧪</span><b>Kimya Günlük Planları</b><span>${S.kimya&&S.kimya.tamam?esc(adResmi(S.kimya.ogretmen))+" · 9, 10, 11 ve 12. sınıf":"9, 10, 11 ve 12. sınıf · bir kez bilgileri girin"}</span></button>
     <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 41</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 42</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
-  $("#panelGit").onclick=()=>panelEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
+  $("#panelGit").onclick=()=>panelEkrani(); $("#kimyaGit").onclick=()=>kimyaEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
   $("#ayar").onclick=()=>kurulum(false); $("#yedek").onclick=yedekEkrani;
 }

@@ -1,6 +1,6 @@
 // Evrak Defterim - çevrimdışı önbellek
-const SURUM = "evrak-v41";
-const DOSYALAR = ["./", "index.html", "manifest.webmanifest", "icon-192.png?v=2", "icon-512.png?v=2"];
+const SURUM = "evrak-v42";
+const DOSYALAR = ["./", "index.html", "manifest.webmanifest", "icon-192.png?v=2", "icon-512.png?v=2", "kimya.json"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(SURUM).then(c => c.addAll(DOSYALAR)).then(() => self.skipWaiting()));
 });
