@@ -1310,6 +1310,25 @@ function sonrakiDers(p){
   for(let k=1;k<=7;k++){ const gg=(g+k)%7, d=gunDersleri(p,gg)[0]; if(d) return `${GUN_UZUN[gg]} ${d.s.bas} · ${d.t.replace(/\n/g," ")}`; }
   return "Program boş";
 }
+/* ---------- Okul tatilleri, tarihe göre geçerli MEB programı, nöbet ---------- */
+const SABIT_TATIL={"01-01":"Yılbaşı","04-23":"Ulusal Egemenlik ve Çocuk Bayramı","05-01":"Emek ve Dayanışma Günü","05-19":"Atatürk'ü Anma, Gençlik ve Spor Bayramı","07-15":"Demokrasi ve Millî Birlik Günü","08-30":"Zafer Bayramı","10-29":"Cumhuriyet Bayramı"};
+// Her yıl değişenler: dinî bayramlar + MEB 2026-2027 çalışma takvimi
+const TATIL_ARALIK=[["2026-11-16","2026-11-20","Ara tatil"],["2027-01-25","2027-02-05","Yarıyıl tatili"],["2027-03-09","2027-03-11","Ramazan Bayramı"],["2027-03-08","2027-03-12","Ara tatil"],["2027-05-16","2027-05-19","Kurban Bayramı"],["2027-06-26","2027-08-31","Yaz tatili"]];
+const DERS_SONU={"2026":"2027-06-25"};
+function tatilAdi(iso){ const a=TATIL_ARALIK.find(x=>iso>=x[0]&&iso<=x[1]); return SABIT_TATIL[iso.slice(5)]||(a?a[2]:""); }
+function mebProg(iso){ const p=prog("meb"); return p&&p.bas&&iso<p.bas&&p.onceki?p.onceki:p; }
+function nobetler(){ return (S.nobet||[]).slice().sort((a,b)=>a.tarih.localeCompare(b.tarih)); }
+function nobetGunu(iso){ return tatilAdi(iso)?null:nobetler().find(n=>n.tarih===iso); }
+function sonrakiMeb(){ // tatiller atlanır
+  const n=new Date(), dk=n.getHours()*60+n.getMinutes(), m=t=>{const [a,b]=String(t).split(":").map(Number);return a*60+(b||0);}, bugun=isoTarih(n);
+  let ders="Yakında ders yok"; const x=new Date(n.getFullYear(),n.getMonth(),n.getDate(),12);
+  for(let i=0;i<30;i++){ const iso=isoTarih(x), g=gunNo(x); if(!tatilAdi(iso)){ const d=gunDersleri(mebProg(iso),g).find(y=>i||m(y.s.bit||y.s.bas)>dk);
+      if(d){ ders=`${i?(i<7?GUN_UZUN[g]:trTarih(iso).slice(0,5)+" "+GUN_UZUN[g]):"Bugün"} ${d.s.bas} · ${d.t.replace(/\n/g," ")}`; break; } } x.setDate(x.getDate()+1); }
+  const t=tatilAdi(bugun), nb=nobetler().find(y=>y.tarih>=bugun&&!tatilAdi(y.tarih));
+  return [t?`Bugün tatil: ${t}`:"",ders,nb?`🛡️ Nöbet ${nb.tarih===bugun?"bugün":trTarih(nb.tarih).slice(0,5)}: ${nb.yer}`:""].filter(Boolean);
+}
+function nobetKart(){ const l=nobetler(); if(!l.length) return ""; const b=isoTarih(new Date()), ileri=l.filter(n=>n.tarih>=b);
+  return `<div class="kart"><h2>🛡️ Nöbetlerim</h2>${ileri.map(n=>{ const t=tatilAdi(n.tarih); return `<div class="ders-satir ${t?"bos":""}"><div class="ders-saat">${trTarih(n.tarih).slice(0,5)}<br><span>${GUN_KISA[gunNo(new Date(n.tarih+"T12:00"))]}</span></div><div class="ders-icerik">${esc(n.yer)}${t?` <span class="soluk">· ${esc(t)}, nöbet yok</span>`:""}</div></div>`; }).join("")||`<p class="ipucu">Listedeki nöbetler bitti. Yeni nöbet listesi gelince yükleyin.</p>`}</div>`; }
 const GELIS_DERS=2; // her geliş 2 ders
 function dersUcret(y){ return GELIS_DERS*(+y.ucret||+ozelVeri().ucret[y.ad]||0); }
 function dersSaati(key,o){ // yoklama anahtarından "17:00-18:00" ya da ekstra saat
@@ -1351,7 +1370,7 @@ function donemHesap(ad){
 function donemYazi(dh){ return dh.vadeli?`💰 Ödeme zamanı: ${dh.u}/${dh.N} geliş`:`Ödeme dönemi: ${dh.u}/${dh.N} geliş${dh.pesin?` (+${dh.pesin} peşin)`:""}${dh.tahmini?` · tahmini ${trTarih(dh.tahmini).slice(0,5)}`:""}`; }
 let progDurum={};
 function programEkrani(k,secenek={}){
-  const p=prog(k), tur=PROGRAM_TURLERI[k];
+  let p=prog(k); const tur=PROGRAM_TURLERI[k];
   if(!p){ ekran(tur.ad,`<div class="kart"><h2>${tur.ad}</h2><p>Bu program henüz yüklenmedi. Size gönderdiğim program bağlantısını açın ya da aşağıdan boş bir program oluşturun.</p>
     <div class="butonlar"><button class="btn" id="bosProg">Boş program oluştur</button></div></div>`,{geri:anaSayfa});
     $("#bosProg").onclick=()=>{ const saat=prompt("Ders saatlerini virgülle yazın (ör. 08:00-08:40, 08:50-09:30):","08:00-08:40, 08:50-09:30"); if(!saat) return;
@@ -1360,6 +1379,7 @@ function programEkrani(k,secenek={}){
   }
   const d=progDurum[k]=Object.assign({gorunum:"gun",tarih:isoTarih(new Date()),sekme:"program"},progDurum[k],secenek);
   const sec=new Date(d.tarih+"T12:00"), hb=haftaBasi(sec), g=gunNo(sec), bugunIso=isoTarih(new Date());
+  const meb=k==="meb"; if(meb) p=mebProg(d.tarih);
   const ozel=k==="ozel", o=ozel?ozelVeri():null, kurs=k==="kurs", kv=kurs?kursVeri():null;
   const sekme=kurs?`<div class="sekmeler"><button class="sekme ${d.sekme!=="odeme"?"aktif":""}" data-sk="program">Program</button><button class="sekme ${d.sekme==="odeme"?"aktif":""}" data-sk="odeme">Ödeme</button></div>`:ozel?`<div class="sekmeler"><button class="sekme ${d.sekme==="program"?"aktif":""}" data-sk="program">Program ve yoklama</button><button class="sekme ${d.sekme==="odeme"?"aktif":""}" data-sk="odeme">Öğrenciler ve ödeme</button></div>`:"";
   if(ozel&&d.sekme==="odeme") return ozelOdemeEkrani(k,sekme);
@@ -1369,11 +1389,12 @@ function programEkrani(k,secenek={}){
   let govde="";
   if(d.gorunum==="hafta"){
     const kullanilan=[0,1,2,3,4,5,6].filter(i=>i<6||p.saatler.some((_,j)=>p.hucre[i+"|"+j]));
-    govde=`<div class="kart" style="padding:8px;overflow-x:auto"><table class="prog-tablo"><tr><th>Saat</th>${kullanilan.map(i=>`<th class="${isoTarih(gunler[i])===bugunIso?"bugun":""}">${GUN_KISA[i]}</th>`).join("")}</tr>
-      ${saatSira(p).map(j=>[p.saatler[j],j]).map(([s,j])=>`<tr><td class="saat">${esc(s.bas)}<br>${esc(s.bit)}</td>${kullanilan.map(i=>{const t=p.hucre[i+"|"+j]||""; return `<td class="${t?"dolu":""}" data-h="${i}|${j}">${esc(t).replace(/\n/g,"<br>")}</td>`;}).join("")}</tr>`).join("")}</table></div>
-      <p class="ipucu">Değiştirmek için bir kutuya dokunun.</p>`;
+    govde=`<div class="kart" style="padding:8px;overflow-x:auto"><table class="prog-tablo"><tr><th>Saat</th>${kullanilan.map(i=>`<th class="${isoTarih(gunler[i])===bugunIso?"bugun":""}">${GUN_KISA[i]}${meb&&i<5&&tatilAdi(isoTarih(gunler[i]))?"<br><small>tatil</small>":""}${meb&&nobetGunu(isoTarih(gunler[i]))?"<br><small>🛡️</small>":""}</th>`).join("")}</tr>
+      ${saatSira(p).map(j=>[p.saatler[j],j]).map(([s,j])=>`<tr><td class="saat">${esc(s.bas)}<br>${esc(s.bit)}</td>${kullanilan.map(i=>{const t=meb&&tatilAdi(isoTarih(gunler[i]))?"":p.hucre[i+"|"+j]||""; return `<td class="${t?"dolu":""}" data-h="${i}|${j}">${esc(t).replace(/\n/g,"<br>")}</td>`;}).join("")}</tr>`).join("")}</table></div>
+      <p class="ipucu">${meb?`${trTarih(isoTarih(gunler[0]))} haftası. `:""}Değiştirmek için bir kutuya dokunun.</p>`;
   }else{
-    const dersler=saatSira(p).map(j=>({j,s:p.saatler[j],t:(p.hucre[g+"|"+j]||"").trim()}));
+    const dersler=saatSira(p).map(j=>({j,s:p.saatler[j],t:meb&&tatilAdi(d.tarih)?"":(p.hucre[g+"|"+j]||"").trim()}));
+    const nb=meb?nobetGunu(d.tarih):null;
     const ekstralar=ozel?Object.entries(o.ekstra).filter(([key])=>key.startsWith(d.tarih+"|")):[];
     const satir=x=>{ const yk=d.tarih+"|"+g+"|"+x.j, y0=ozel&&x.t?o.yoklama[yk]:null, y=y0&&y0.ad===x.t?y0:null;
       return `<div class="ders-satir ${x.t?"":"bos"}"><div class="ders-saat">${esc(x.s.bas)}<br><span>${esc(x.s.bit)}</span></div>
@@ -1382,15 +1403,18 @@ function programEkrani(k,secenek={}){
         ${ozel&&x.t?`<div class="yoklama">${["geldi","gelmedi","iptal"].map(du=>`<button class="yk ${y&&y.durum===du?"sec-"+du:""}" data-yk="${yk}" data-ad="${esc(x.t)}" data-du="${du}">${{geldi:"✓ Geldi",gelmedi:"✗ Gelmedi",iptal:"İptal"}[du]}</button>`).join("")}</div>`:""}</div>`; };
     govde=`<div class="hafta-nav" style="margin-bottom:8px"><button class="nav-ok" id="oncekiH">‹</button><div class="hafta-bilgi"><b>${GUN_UZUN[g]}</b><span>${trTarih(d.tarih)}${d.tarih===bugunIso?" · <em>bugün</em>":""}</span><input type="date" id="tarihGit" class="tarih-git" value="${d.tarih}" aria-label="Tarihe git"></div><button class="nav-ok" id="sonrakiH">›</button></div>
       <div class="gun-cipleri">${gunler.map((x,i)=>`<button class="gun-cip ${i===g?"aktif":""} ${isoTarih(x)===bugunIso?"bugun":""}" data-tr="${isoTarih(x)}">${GUN_KISA[i]}<b>${x.getDate()}</b></button>`).join("")}</div>
-      <div class="kart" style="padding:6px 12px">${(ozel?dersler.filter(x=>x.t):dersler.filter(x=>x.t||dersler.some(y=>y.t))).map(satir).join("")||`<p style="padding:12px 0">Bu gün ders yok.</p>`}
+      ${nb?`<div class="kart" style="padding:10px 12px"><b>🛡️ Nöbet: ${esc(nb.yer)}</b></div>`:""}
+      <div class="kart" style="padding:6px 12px">${(ozel?dersler.filter(x=>x.t):dersler.filter(x=>x.t||dersler.some(y=>y.t))).map(satir).join("")||`<p style="padding:12px 0">${meb&&tatilAdi(d.tarih)?`🎉 ${esc(tatilAdi(d.tarih))}: ders yok.`:"Bu gün ders yok."}</p>`}
       ${ekstralar.map(([key,e])=>{ const y=o.yoklama[key]; return `<div class="ders-satir"><div class="ders-saat">${esc(e.saat||"")}<br><span>ekstra</span></div><div class="ders-icerik">${esc(e.ad)}${y?"":`<span class="mini-hesap borc">İşaretlenmedi: ücrete eklenmesi için ✓ Geldi'ye dokunun</span>`}</div><div class="yoklama">${["geldi","gelmedi","iptal"].map(du=>`<button class="yk ${y&&y.durum===du?"sec-"+du:""}" data-yk="${key}" data-ad="${esc(e.ad)}" data-du="${du}">${{geldi:"✓ Geldi",gelmedi:"✗ Gelmedi",iptal:"İptal"}[du]}</button>`).join("")}<button class="yk" data-ekstra-sil="${key}">Sil</button></div></div>`; }).join("")}
       </div>
       ${kurs?(()=>{ const ek=Object.entries(kv.ekstra).filter(([key])=>key.startsWith(d.tarih+"|")); return ek.map(([key,e])=>`<div class="ders-satir"><div class="ders-saat">ekstra</div><div class="ders-icerik">${e.adet} ders${e.not?" · "+esc(e.not):""}</div><div class="yoklama"><button class="yk" data-kek-sil="${key}">Sil</button></div></div>`).join("")+`<div class="butonlar"><button class="btn ikincil" id="kursEkstra">+ Ekstra / telafi dersi</button></div>`; })():""}
       ${ozel?yersizKart():""}
       ${ozel?`<p class="ipucu">Öğrenciyi başka gün/saate taşımak için adına dokunun.</p><div class="butonlar"><button class="btn" id="gunSaat">👥 Öğrenciler ve saatleri</button><button class="btn ikincil" id="ekstraEkle">+ Ekstra / telafi dersi</button></div>`:`<p class="ipucu">Değiştirmek için bir derse dokunun.</p>`}`;
   }
-  const uyari=k==="meb"?`<div class="kart"><h2>🔔 Ders uyarısı</h2><p class="ipucu">Her dersten 1 dakika önce telefon takviminiz uyarı verir. Uygulama kapalıyken de çalışır.</p><div class="butonlar"><button class="btn" id="takvimUyari">Uyarıları takvime ekle</button></div></div>`:"";
+  const uyari=meb?`${nobetKart()}<div class="kart"><h2>🔔 Ders ve nöbet uyarısı</h2><p class="ipucu">Her dersten 1 dakika önce, nöbet günleri sabah 07.15'te telefon takviminiz uyarı verir. Resmî tatil, ara tatil ve yarıyılda uyarı gelmez.</p><p class="ipucu"><b>Program değiştiyse</b> önce takviminizdeki eski ders etkinliklerini silin (etkinliğe dokun → Sil → tüm seri). Yeni uyarılar 🔔 işaretiyle başlar.</p><div class="butonlar"><button class="btn" id="takvimUyari">Uyarıları takvime ekle</button></div></div>
+    <div class="kart"><h2>📥 Yeni program yükle</h2><p class="ipucu">Size gönderilen program bağlantısını kopyalayıp buraya yapıştırın.</p><input id="paketGiris" type="text" placeholder="https://…#paket=…"><div class="butonlar"><button class="btn ikincil" id="paketYukle">Yükle</button></div></div>`:"";
   ekran(tur.ad,`${sekme}${gorunumBtn}${govde}${uyari}${p.not?`<p class="ipucu">📌 ${esc(p.not)}</p>`:""}`,{geri:anaSayfa});
+  const py=$("#paketYukle"); if(py) py.onclick=()=>{ const t=$("#paketGiris").value.replace(/\s+/g,""), i=t.indexOf("#paket="); if(i<0) return bildir("Bağlantının tamamını yapıştırın."); paketAc(t.slice(i)); };
   const tu=$("#takvimUyari"); if(tu) tu.onclick=()=>takvimUyariPaylas(k);
   const yenile=(x={})=>{ const y=window.scrollY; programEkrani(k,x); window.scrollTo(0,y); };
   document.querySelectorAll("[data-sk]").forEach(b=>b.onclick=()=>programEkrani(k,{sekme:b.dataset.sk}));
@@ -1423,17 +1447,24 @@ function okulTatilGunleri(){ // yüklü yıllık planlardaki ara tatil haftalar�
   return {tatil,son};
 }
 function takvimIcs(k){
-  const p=prog(k), {tatil,son}=okulTatilGunleri(), bugun=new Date();
-  const y1=+(String(S.okul.yil).match(/\d{4}/)||[bugun.getFullYear()])[0], bitis=son||`${y1+1}-06-30`;
+  const p=prog(k), {tatil:plan,son}=okulTatilGunleri(), bugun=isoTarih(new Date());
+  const y1=String(S.okul.yil).match(/\d{4}/), bitis=DERS_SONU[y1?y1[0]:""]||son||`${+(y1?y1[0]:bugun.slice(0,4))+1}-06-30`;
+  const bosGun=iso=>plan.has(iso)||!!tatilAdi(iso), gun1=p.bas&&p.bas>bugun?p.bas:bugun;
   const utc=(iso,hm)=>{ const [h,m]=hm.split(":").map(Number); const d=new Date(Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10),h-3,m)); return d.toISOString().replace(/[-:]/g,"").slice(0,15)+"Z"; };
-  const kac=t=>String(t).replace(/[\\;,]/g,m=>"\\"+m).replace(/\n/g,"\\n");
+  const kac=t=>String(t).replace(/[\\;,]/g,m=>"\\"+m).replace(/\n/g," ");
   const satir=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Evrak Defterim//TR","CALSCALE:GREGORIAN","METHOD:PUBLISH"], damga=new Date().toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+  const alarm=(yazi,once)=>["BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${kac(yazi)}`,`TRIGGER:${once}`,"END:VALARM","END:VEVENT"];
   Object.entries(p.hucre).forEach(([key,ders])=>{ ders=(ders||"").trim(); if(!ders) return; const [g,j]=key.split("|").map(Number), s=p.saatler[j]; if(!s||!s.bas) return;
-    const x=new Date(bugun.getFullYear(),bugun.getMonth(),bugun.getDate(),12); while(gunNo(x)!==g) x.setDate(x.getDate()+1); const ilk=isoTarih(x);
-    const haric=[...tatil].filter(t=>t>=ilk&&gunNo(new Date(t+"T12:00"))===g).map(t=>utc(t,s.bas));
-    satir.push("BEGIN:VEVENT",`UID:evrak-${k}-${g}-${j}@evrakdefterim`,`DTSTAMP:${damga}`,`DTSTART:${utc(ilk,s.bas)}`,`DTEND:${utc(ilk,s.bit||s.bas)}`,
-      `RRULE:FREQ=WEEKLY;UNTIL=${utc(bitis,"23:59")}`,...(haric.length?[`EXDATE:${haric.join(",")}`]:[]),`SUMMARY:${kac(ders)}`,`DESCRIPTION:${kac(`${j+1}. ders · ${s.bas}-${s.bit}`)}`,
-      "BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${kac(ders+" dersi 1 dakika sonra")}`,"TRIGGER:-PT1M","END:VALARM","END:VEVENT"); });
+    // o günün dönem sonuna kadarki bütün tarihleri; tatile denk gelenler hariç tutulur, ilk ders tatil olmayan gündür
+    const x=new Date(gun1+"T12:00"), gunler=[]; while(gunNo(x)!==g) x.setDate(x.getDate()+1);
+    for(;isoTarih(x)<=bitis;x.setDate(x.getDate()+7)) gunler.push(isoTarih(x));
+    const ilk=gunler.find(t=>!bosGun(t)); if(!ilk) return;
+    const haric=gunler.filter(t=>t>ilk&&bosGun(t)).map(t=>utc(t,s.bas));
+    satir.push("BEGIN:VEVENT",`UID:evrak-${k}-${gun1}-${g}-${j}@evrakdefterim`,`DTSTAMP:${damga}`,`DTSTART:${utc(ilk,s.bas)}`,`DTEND:${utc(ilk,s.bit||s.bas)}`,
+      `RRULE:FREQ=WEEKLY;UNTIL=${utc(bitis,"23:59")}`,...(haric.length?[`EXDATE:${haric.join(",")}`]:[]),`SUMMARY:${kac("🔔 "+ders)}`,`DESCRIPTION:${kac(`${j+1}. ders · ${s.bas}-${s.bit}`)}`,
+      ...alarm(ders+" dersi 1 dakika sonra","-PT1M")); });
+  if(k==="meb") nobetler().filter(n=>n.tarih>=bugun&&!bosGun(n.tarih)).forEach(n=>satir.push("BEGIN:VEVENT",`UID:evrak-nobet-${n.tarih}@evrakdefterim`,`DTSTAMP:${damga}`,
+    `DTSTART:${utc(n.tarih,"07:15")}`,`DTEND:${utc(n.tarih,"07:30")}`,`SUMMARY:${kac("🛡️ Nöbet: "+n.yer)}`,...alarm("Bugün nöbetçisiniz: "+n.yer,"PT0M")));
   satir.push("END:VCALENDAR");
   return satir.join("\r\n");
 }
@@ -1794,9 +1825,9 @@ async function hesapOzetiPaylas(ad,donem){
 }
 
 /* Gizli bağlantıyla program aktarma: "#paket=..." (adres çubuğundaki bu kısım sunucuya gitmez) */
-function paketAc(){
-  const m=location.hash.match(/^#paket=(.+)$/); if(!m) return false;
-  history.replaceState(null,"",location.pathname);
+function paketAc(kaynak){
+  const m=(kaynak||location.hash).match(/^#paket=(.+)$/); if(!m) return false;
+  if(!kaynak) history.replaceState(null,"",location.pathname);
   try{
     const b=atob(m[1].replace(/-/g,"+").replace(/_/g,"/")), j=JSON.parse(new TextDecoder().decode(Uint8Array.from(b,c=>c.charCodeAt(0))));
     if(j.rehber&&!j.programlar){ if(!confirm(`Sınıf rehberlik planı yüklensin mi? (${j.rehber.satirlar.length} hafta)`)) return true;
@@ -1817,8 +1848,11 @@ function paketAc(){
       if(!confirm(`Özel ders programına eklensin mi?\n${sat.join("\n")}${gl.length?`\n\nYapılan dersler (Geldi):\n${gl.map(x=>x.ad+": "+trTarih(x.tarih)).join("\n")}`:""}`)) return true;
       j.ders.forEach(d=>{ const jj=saatEkle(p,d.saat,d.bit); p.hucre[d.gun+"|"+jj]=d.ad; delete o.gizli[d.ad]; if(d.ucret&&!o.ucret[d.ad]) o.ucret[d.ad]=d.ucret; });
       ekstraSlotaTasi(o); geldiIsle(o,gl); kaydet(); bildir("Programa eklendi."); dersGunleriEkrani(); return true; }
-    const adlar=Object.keys(j.programlar||{}).map(x=>PROGRAM_TURLERI[x]?.ad||x).join(", ");
+    const adlar=Object.keys(j.programlar||{}).map(x=>(PROGRAM_TURLERI[x]?.ad||x)+(j.programlar[x].bas?` (${trTarih(j.programlar[x].bas)} tarihinden itibaren)`:"")).concat(j.nobet?[`Nöbet listesi: ${j.nobet.length} gün`]:[]).join("\n");
     if(!confirm(`Şu programlar yüklensin mi?\n${adlar}\n(Aynı adlı mevcut programların yerine geçer.)`)) return true;
+    const eskiMeb=prog("meb"), yeniMeb=(j.programlar||{}).meb;
+    if(yeniMeb&&yeniMeb.bas&&eskiMeb){ const e=eskiMeb.bas===yeniMeb.bas?eskiMeb.onceki:{...eskiMeb}; if(e){ delete e.onceki; yeniMeb.onceki=e; } }
+    if(j.nobet) S.nobet=nobetler().filter(n=>n.tarih<j.nobet[0].tarih).concat(j.nobet);
     S.programlar=Object.assign(S.programlar||{},j.programlar); if(j.ucret) Object.assign(ozelVeri().ucret,j.ucret);
     kaydet(); bildir("Programlar yüklendi."); anaSayfa();
   }catch(e){ bildir("Bağlantı okunamadı."); }
@@ -2434,10 +2468,10 @@ function anaSayfa(){
     <button class="evrak panel-giris" id="panelGit"><span class="sim">📖</span><b>Haftalık Plan</b><span>${sinifSecenek().map(x=>{const p=planGetir(x); if(!p) return `${esc(x)}: plan yüklenmedi`; const r=p.satirlar[buHafta(p)]; return `${esc(x)}: ${esc((satirDeger(p,r,"konu")||satirDeger(p,r,"tema")||r.h.find(Boolean)||"").split("\n")[0])}`;}).join("<br>")}</span></button>
     <button class="evrak panel-giris rehber-giris" id="rehberGit"><span class="sim">🧭</span><b>Rehberlik Planı</b><span>${(()=>{ const r=rehberVeri(); if(!r) return "plan yüklenmedi"; const w=r.satirlar[rehberBuHafta(r)]; return `${esc(w.hf)}. hafta: ${esc(w.kaz)}${r.uyg[w.hf]?" ✅":""}`; })()}</span></button>
     <button class="evrak panel-giris kimya-giris" id="kimyaGit"><span class="sim">🧪</span><b>Kimya Günlük Planları</b><span>${S.kimya&&S.kimya.tamam?esc(adResmi(S.kimya.ogretmen))+" · 9, 10, 11 ve 12. sınıf":"9, 10, 11 ve 12. sınıf · bir kez bilgileri girin"}</span></button>
-    <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${p?esc(sonrakiDers(p)):"yüklenmedi"}</span></button>`; }).join("")}</div>
+    <div class="prog-izgara">${Object.entries(PROGRAM_TURLERI).map(([k,t])=>{ const p=prog(k); return `<button class="evrak" data-prog="${k}"><span class="sim">${t.sim}</span><b>${t.ad}</b><span>${!p?"yüklenmedi":k==="meb"?sonrakiMeb().map(esc).join("<br>"):esc(sonrakiDers(p))}</span></button>`; }).join("")}</div>
     <div class="izgara">${EVRAK_SIRASI.map(id=>[id,EVRAKLAR[id]]).map(([id,e])=>`<button class="evrak" data-ev="${id}"><span class="sim">${e.sim}</span><b>${e.ad}</b><span>${e.acik}</span></button>`+(id==="proje"?`<button class="evrak" id="projeOrnek"><span class="sim">💡</span><b>Matematik Proje Ödevleri</b><span>Öğrenciler ve ödev seçimi</span></button>`:"")).join("")}</div>
     <div class="butonlar"><button class="btn ikincil" id="ayar">⚙️ Bilgilerim</button><button class="btn ikincil" id="yedek">💾 Yedek ve eşitleme</button></div>
-    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 45</small></p>`);
+    <p class="ipucu" style="text-align:center;margin-top:16px">Tüm bilgiler yalnızca bu telefonda saklanır.<br><small>Sürüm 46</small></p>`);
   document.querySelectorAll("[data-ev]").forEach(b=>b.onclick=()=>evrakForm(b.dataset.ev));
   $("#panelGit").onclick=()=>panelEkrani(); $("#kimyaGit").onclick=()=>kimyaEkrani(); $("#rehberGit").onclick=()=>rehberEkrani(); $("#projeOrnek").onclick=()=>projeOrnekEkrani();
   document.querySelectorAll("[data-prog]").forEach(b=>b.onclick=()=>programEkrani(b.dataset.prog));
